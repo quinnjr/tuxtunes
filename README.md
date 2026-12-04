@@ -84,10 +84,11 @@ library that keeps working after iTunes is gone.
   device yourself are never touched.
 - Dry-run preview before every sync: what will be copied, replaced, removed and skipped,
   and how many bytes it will move.
-- Today this reaches devices through a **mounted path** — gvfs/mtpfs mounts, SD-card
-  readers, and DAPs in USB mass-storage mode. Native MTP (libmtp on Linux, Windows
-  Portable Devices on Windows) and lossless transcoding for codecs Android cannot decode
-  are the next phases; see `docs/mtp-windows-verification.md` for the Windows status.
+- Reaches devices through a **mounted path** — gvfs/mtpfs mounts, SD-card readers, and
+  DAPs in USB mass-storage mode — and, on Windows, through **native MTP** (Windows
+  Portable Devices, beta): attached phones and DAPs appear when you rescan, one entry per
+  storage. Native MTP on Linux (libmtp) and lossless transcoding for codecs Android cannot
+  decode are the next phases; see `docs/mtp-windows-verification.md` for the Windows status.
 
 **New From Your Artists**
 

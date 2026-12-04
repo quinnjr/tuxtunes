@@ -1,23 +1,37 @@
 # Windows MTP verification checklist
 
-> **Status: not yet implemented.** This checklist is written ahead of
-> the work so the verification gap is recorded rather than discovered
-> late. As of Phase 1 there is no `WpdTransport`, no
-> `src-tauri/src/device/transport/wpd.rs`, and no `windows-latest` CI
-> job. Windows users reach a device today through `FsTransport` by
-> pointing TuxTunes at a mounted path, which works but is not native
-> MTP.
+> **Status: implemented, not yet verified on hardware.** `WpdTransport`
+> (`src-tauri/src/device/transport/wpd.rs`) drives devices through the
+> [`mtp-windows`](https://github.com/quinnjr/mtp-windows) crate, and is
+> compiled, linted and unit-tested on `windows-latest` in CI. Devices
+> show up when the sidebar's rescan button is pressed, one row per
+> storage, labelled **Beta**. Adding a mounted folder (`FsTransport`)
+> still works as a fallback.
 
-When the Windows Portable Devices backend lands (Phase 6) it will be
-compiled, linted and unit-tested in CI on `windows-latest`, with the
-whole sync engine running there against `FsTransport`. What CI **will
-not** be able to prove is that its COM calls drive real hardware
-correctly, because no Windows machine with a phone attached is
-available to this project.
-
+CI cannot prove that the COM calls drive real hardware correctly,
+because no Windows machine with a phone attached is available to it.
 Until someone works through this checklist on real hardware, Windows
-MTP should ship labelled **beta** in the device UI, with `FsTransport`
-still selectable so a user can fall back to a mounted device.
+MTP stays labelled beta.
+
+## Automated check on hardware
+
+With a device attached, unlocked and in File transfer mode, run the
+shared transport conformance suite against its first storage. It works
+under a scratch `TuxTunes-conformance` folder and removes it afterwards:
+
+```powershell
+cd src-tauri
+cargo test wpd_transport_passes_conformance_on_hardware -- --ignored
+```
+
+How the transport behaves, so the results below can be read against it:
+
+- Files are written in place, not via a temporary name and a rename
+  (not every MTP device accepts a rename). An upload that is cancelled
+  or fails is never committed, so it leaves no object behind.
+- Native playlist objects are not created yet; the `.m3u8` files are.
+- A device without a serial number is keyed by its USB path, marked
+  `key_is_weak`, and never pruned.
 
 ## Before you start
 
