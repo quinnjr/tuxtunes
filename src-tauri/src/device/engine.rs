@@ -136,6 +136,9 @@ pub enum EngineError {
     NoSpace { needed: u64, free: u64 },
     #[error("no transport for device kind '{0}' yet")]
     TransportUnavailable(String),
+    /// The device's backend exists but the device is not attached.
+    #[error("{0} is not connected")]
+    NotConnected(String),
     /// The user stopped the run. Everything already transferred is
     /// intact and recorded; `last_sync_at` is deliberately not stamped.
     #[error("sync cancelled")]

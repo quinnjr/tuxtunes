@@ -14,6 +14,8 @@ pub mod conformance;
 #[cfg(test)]
 pub mod fake;
 pub mod fs;
+#[cfg(windows)]
+pub mod wpd;
 
 /// A `/`-separated, device-rooted path.
 ///
