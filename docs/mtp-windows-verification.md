@@ -2,7 +2,7 @@
 
 > **Status: implemented, not yet verified on hardware.** `WpdTransport`
 > (`src-tauri/src/device/transport/wpd.rs`) drives devices through the
-> [`mtp-windows`](https://github.com/quinnjr/mtp-windows) crate, and is
+> [`mtp-windows`](https://crates.io/crates/mtp-windows) crate, and is
 > compiled, linted and unit-tested on `windows-latest` in CI. Devices
 > show up when the sidebar's rescan button is pressed, one row per
 > storage, labelled **Beta**. Adding a mounted folder (`FsTransport`)

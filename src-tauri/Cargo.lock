@@ -2724,7 +2724,8 @@ dependencies = [
 [[package]]
 name = "mtp-windows"
 version = "0.1.0"
-source = "git+https://github.com/quinnjr/mtp-windows?rev=b30cf6b1058877e1f933ef9d8705e55800b17508#b30cf6b1058877e1f933ef9d8705e55800b17508"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68af567b385e42eecf41e80c0ffe6194725db6f4ad5bc2fe77b0f38fa7bd545c"
 dependencies = [
  "anyhow",
  "windows 0.101.0",

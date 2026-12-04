@@ -53,4 +53,4 @@ tauri-plugin-single-instance = "2.4.4"
 
 # Native MTP on Windows through Windows Portable Devices.
 [target.'cfg(windows)'.dependencies]
-mtp-windows = { git = "https://github.com/quinnjr/mtp-windows", rev = "b30cf6b1058877e1f933ef9d8705e55800b17508" }
+mtp-windows = "0.1"
