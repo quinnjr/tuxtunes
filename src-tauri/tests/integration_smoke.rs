@@ -213,8 +213,8 @@ async fn mpris_player_methods_route_through_emit_closure() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn mpris_media_player2_raise_and_quit_invoke_closures() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc as Arc2;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     let raise_count = Arc2::new(AtomicUsize::new(0));
     let quit_count = Arc2::new(AtomicUsize::new(0));
@@ -288,7 +288,7 @@ fn mpris_playback_status_dbus_str_is_spec_correct() {
 
 #[test]
 fn mpris_playback_status_from_frontend_string() {
-    use integration::mpris::{playback_status_from_str, PlaybackStatus};
+    use integration::mpris::{PlaybackStatus, playback_status_from_str};
     assert_eq!(playback_status_from_str("playing"), PlaybackStatus::Playing);
     assert_eq!(playback_status_from_str("paused"), PlaybackStatus::Paused);
     assert_eq!(playback_status_from_str("stopped"), PlaybackStatus::Stopped);

@@ -243,7 +243,7 @@ const EDITION_WORDS: &[&str] = &[
 /// [Remastered]", the title before the bracket. Compared exactly, so
 /// "Love" never claims "Lovesexy", and "Blackstar (Remixes)" is not
 /// "Blackstar".
-pub fn title_folds(album: &str) -> impl Iterator<Item = String> {
+pub fn title_folds(album: &str) -> impl Iterator<Item = String> + use<> {
     let whole = fold(album);
     let base = album.find(['(', '[']).and_then(|at| {
         let suffix = album[at..].to_lowercase();

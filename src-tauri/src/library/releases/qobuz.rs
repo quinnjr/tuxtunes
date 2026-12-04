@@ -2,10 +2,10 @@
 //! artist and title; with one, `album/search` finds the album itself
 //! for an exact link and Qobuz's own cover.
 
-use super::feed::{title_folds, QobuzAlbum};
+use super::feed::{QobuzAlbum, title_folds};
 use crate::library::genres::musicbrainz::fold;
 use crate::library::pacer::Pacer;
-use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use std::future::Future;
 use std::time::Duration;
 

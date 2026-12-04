@@ -174,7 +174,11 @@ async fn show_in_files_command_runs_without_crashing() {
         .await
         .unwrap();
     // Never actually launch a file manager from the test suite.
-    std::env::set_var("TUXTUNES_NO_XDG_OPEN", "1");
+    // SAFETY: as for TUXTUNES_AO above — a constant, idempotent value set
+    // in a per-process test binary.
+    unsafe {
+        std::env::set_var("TUXTUNES_NO_XDG_OPEN", "1");
+    }
     let res = commands::library::show_in_files(state, id).await;
     assert!(res.is_ok(), "{res:?}");
 }

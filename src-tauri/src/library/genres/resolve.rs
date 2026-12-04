@@ -9,7 +9,7 @@
 
 use super::map::{ArtistGenre, GenreMap, Source};
 use super::musicbrainz::GenreLookup;
-use super::taxonomy::{canonical_genre, normalize_tag, umbrella_for, Umbrella};
+use super::taxonomy::{Umbrella, canonical_genre, normalize_tag, umbrella_for};
 use prax_sqlite::raw::SqliteRawEngine;
 use std::collections::BTreeMap;
 

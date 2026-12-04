@@ -10,7 +10,7 @@
 //! migration.
 
 use crate::db::sync_util::opt_int;
-use crate::library::ingest::{probe_numbers, IngestError};
+use crate::library::ingest::{IngestError, probe_numbers};
 use prax_query::filter::FilterValue;
 use prax_sqlite::raw::SqliteRawEngine;
 use std::path::{Path, PathBuf};

@@ -2,8 +2,8 @@
 
 use crate::db::devices::{self, DeviceRow, DeviceSettings, SelectionEntry};
 use crate::device::engine::{self, SharedTransport};
-use crate::device::transport::fs::FsTransport;
 use crate::device::transport::StorageInfo;
+use crate::device::transport::fs::FsTransport;
 use crate::runtime::AppState;
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -164,10 +164,10 @@ async fn copy_pending(
         if let Err(e) = tuxtunes::fs::ingest::ingest_one_headless(engine, p.id, &p.source).await {
             summary.added = summary.added.saturating_sub(1);
             summary.fail(&p.source, format!("{e:#}"));
-            if !p.source.exists() {
-                if let Err(e) = tuxtunes::db::tracks::mark_missing_source(engine, p.id).await {
-                    summary.fail(&p.source, format!("failed to mark missing: {e:#}"));
-                }
+            if !p.source.exists()
+                && let Err(e) = tuxtunes::db::tracks::mark_missing_source(engine, p.id).await
+            {
+                summary.fail(&p.source, format!("failed to mark missing: {e:#}"));
             }
         }
     }

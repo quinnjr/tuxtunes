@@ -12,11 +12,7 @@ use std::path::PathBuf;
 fn fixture_path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     let p = PathBuf::from(home).join("Music/iTunes/iTunes Library.itl");
-    if p.exists() {
-        Some(p)
-    } else {
-        None
-    }
+    if p.exists() { Some(p) } else { None }
 }
 
 #[test]

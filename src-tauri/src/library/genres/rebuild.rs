@@ -12,8 +12,8 @@ use super::map::GenreMap;
 use super::resolve::{fold_key, is_non_artist};
 use super::taxonomy::Umbrella;
 use crate::db::playlists::{
-    self, create_generated, delete_many, ids_with_marker_prefix, synced_smart_and_folder_ids,
-    PlaylistKind,
+    self, PlaylistKind, create_generated, delete_many, ids_with_marker_prefix,
+    synced_smart_and_folder_ids,
 };
 use crate::db::smart::{Condition, ConditionGroup, LeafCondition, Op, SmartRule, Value};
 use prax_query::filter::FilterValue;
@@ -297,10 +297,10 @@ async fn cache_count(engine: &SqliteRawEngine, id: i64, rule: &SmartRule) -> any
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::playlists::{
-        create_regular, create_smart, list_all, tombstoned_pids, upsert, PlaylistUpsert,
-    };
     use crate::db::Db;
+    use crate::db::playlists::{
+        PlaylistUpsert, create_regular, create_smart, list_all, tombstoned_pids, upsert,
+    };
     use crate::library::genres::map::{ArtistGenre, Source};
     use prax_query::filter::FilterValue as FV;
 

@@ -310,9 +310,11 @@ mod tests {
         assert_eq!(std::fs::read(hit).unwrap(), JPG);
 
         // Only a bare file: nothing.
-        assert!(resolve_for_files(&cache, std::slice::from_ref(&bare))
-            .unwrap()
-            .is_none());
+        assert!(
+            resolve_for_files(&cache, std::slice::from_ref(&bare))
+                .unwrap()
+                .is_none()
+        );
 
         // Sidecar next to the bare file gets copied into the cache.
         std::fs::write(dir.path().join("cover.png"), PNG).unwrap();

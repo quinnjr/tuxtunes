@@ -1,8 +1,8 @@
 //! Helpers shared by the sync-facing DB modules.
 
 use prax_query::filter::FilterValue;
-use prax_sqlite::raw::SqliteRawEngine;
 use prax_sqlite::SqliteError;
+use prax_sqlite::raw::SqliteRawEngine;
 use std::collections::HashMap;
 
 /// iTunes Persistent ID as a zero-padded 16-char hex string — the

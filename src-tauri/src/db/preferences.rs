@@ -6,8 +6,8 @@
 
 use prax_query::filter::FilterValue;
 use prax_sqlite::raw::SqliteRawEngine;
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PreferencesError {
