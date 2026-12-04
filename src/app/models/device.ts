@@ -66,6 +66,17 @@ export function mapDevice(r: DeviceRaw): Device {
   };
 }
 
+/**
+ * Where a device is reached, for display: its mount for a filesystem
+ * device, the transport's name otherwise. A WPD/MTP key is an internal
+ * serial-and-storage id, not something to show a person.
+ */
+export function deviceLocation(d: Pick<Device, 'kind' | 'mountPath' | 'deviceKey'>): string {
+  if (d.kind === 'wpd') return 'MTP (Windows)';
+  if (d.kind === 'mtp') return 'MTP';
+  return d.mountPath ?? d.deviceKey;
+}
+
 /** Settings the device panel can change. */
 export interface DeviceSettings {
   name: string;

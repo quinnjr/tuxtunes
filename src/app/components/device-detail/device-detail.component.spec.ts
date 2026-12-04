@@ -109,6 +109,25 @@ describe('DeviceDetailComponent', () => {
     expect(text(fixture)).toContain('/mnt/dap');
   });
 
+  it('marks a filesystem device as neither MTP nor beta', async () => {
+    const { fixture } = await setup();
+    expect(byTestId(fixture, 'device-beta')).toBeNull();
+  });
+
+  it('labels a Windows MTP device as beta and hides its internal key', async () => {
+    const { fixture } = await setup([
+      {
+        ...RAW_DEVICE,
+        kind: 'wpd',
+        device_key: 'wpd:SN123|{storage-puid}',
+        mount_path: null,
+      },
+    ]);
+    expect(byTestId(fixture, 'device-beta')?.textContent).toContain('Beta');
+    expect(text(fixture)).toContain('MTP (Windows)');
+    expect(text(fixture)).not.toContain('SN123');
+  });
+
   it('shows a placeholder when no device is active', async () => {
     const { fixture, ui } = await setup();
     ui.activeDeviceId.set(null);
