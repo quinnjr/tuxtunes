@@ -181,6 +181,25 @@ pnpm exec tauri build                           # release bundle
 `tauri dev` starts the Angular dev server on **:4300** and launches the shell against it.
 For frontend-only work, `pnpm start` serves the UI alone (Tauri `invoke` calls will fail).
 
+### Windows
+
+**Toolchain:** Rust (stable, MSVC) with the Visual Studio C++ build tools · Node.js 22+ ·
+pnpm 11+ · [7-Zip](https://www.7-zip.org/) · WebView2 (preinstalled on Windows 11).
+
+Windows has no system libmpv, so fetch a prebuilt one first (the
+[shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake) build that mpv.io links):
+
+```powershell
+pwsh scripts/fetch-libmpv.ps1        # → src-tauri/mpv (or set TUXTUNES_MPV_DIR)
+pnpm exec tauri dev
+pnpm exec tauri build --bundles nsis # installer ships libmpv-2.dll beside the exe
+```
+
+The build script links against it and copies `libmpv-2.dll` next to the built
+executables, so `cargo test` and `tauri dev` work without touching `PATH`. Put
+`ffmpeg` on `PATH` for file conversion. Linux desktop integration (MPRIS, the
+D-Bus media keys) is not available on Windows; everything else is.
+
 ## `tuxtunes-cli`
 
 Headless management of iTunes sync sources — useful for scripting, cron, or a first
@@ -335,7 +354,9 @@ The dual license above covers TuxTunes' own source. Distributed binaries additio
 link against **libmpv**, which is **LGPL-2.1-or-later** (GPL-2.0-or-later if built with
 its GPL-only components). TuxTunes links it dynamically against the system library, which
 satisfies the LGPL, but anyone redistributing a build inherits that obligation — ship the
-LGPL text and keep libmpv replaceable. Other dependencies carry their own terms; see
+LGPL text and keep libmpv replaceable. The Windows installer bundles a prebuilt
+`libmpv-2.dll` (shinchiro's build, which includes GPL components), so redistributing it
+carries GPL-2.0-or-later obligations for that DLL. Other dependencies carry their own terms; see
 `Cargo.lock` and `pnpm-lock.yaml`.
 
 ## Credits
