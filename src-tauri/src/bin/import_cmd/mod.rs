@@ -292,6 +292,7 @@ mod tests {
 
     /// chmod-based failure injection below assumes a non-root user (the
     /// developer workstation and CI); root ignores permission bits.
+    #[cfg(unix)]
     #[tokio::test]
     async fn import_copy_failure_keeps_playable_row() {
         use std::os::unix::fs::PermissionsExt;
@@ -331,6 +332,7 @@ mod tests {
         assert!(rows[0].file_path.starts_with(&prefix));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn import_copy_failure_marks_gone_source() {
         use std::os::unix::fs::PermissionsExt;
