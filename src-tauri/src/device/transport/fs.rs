@@ -58,10 +58,10 @@ impl FsTransport {
         // would otherwise let writes — and, worse, prune's deletes —
         // land anywhere on the filesystem.
         let anchor = existing_ancestor(&out);
-        if let Ok(real) = std::fs::canonicalize(&anchor) {
-            if !real.starts_with(&self.root) {
-                return Err(denied());
-            }
+        if let Ok(real) = std::fs::canonicalize(&anchor)
+            && !real.starts_with(&self.root)
+        {
+            return Err(denied());
         }
         if !out.starts_with(&self.root) {
             return Err(denied());

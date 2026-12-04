@@ -14,9 +14,9 @@
 use crate::db::preferences;
 use crate::db::tracks::{self, TrackRow};
 use crate::fs::events::{
-    ConsolidateComplete, ConsolidateProgress, CONSOLIDATE_COMPLETE, CONSOLIDATE_PROGRESS,
+    CONSOLIDATE_COMPLETE, CONSOLIDATE_PROGRESS, ConsolidateComplete, ConsolidateProgress,
 };
-use crate::fs::path::{self, render, TrackFields};
+use crate::fs::path::{self, TrackFields, render};
 use prax_sqlite::raw::SqliteRawEngine;
 use std::path::Path;
 use tauri::{AppHandle, Emitter, Runtime};

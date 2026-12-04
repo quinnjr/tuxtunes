@@ -4,7 +4,7 @@
 //! and the place to hand-correct a wrong guess (set `"source":
 //! "manual"` and the entry is never touched again).
 
-use super::taxonomy::{umbrella_for, Umbrella};
+use super::taxonomy::{Umbrella, umbrella_for};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -95,10 +95,10 @@ impl ArtistGenre {
     /// The folder this artist files under, honouring a hand-edited
     /// umbrella on manual entries and re-deriving it otherwise.
     pub fn umbrella(&self) -> Umbrella {
-        if self.source == Source::Manual {
-            if let Some(u) = Umbrella::from_display_name(&self.umbrella) {
-                return u;
-            }
+        if self.source == Source::Manual
+            && let Some(u) = Umbrella::from_display_name(&self.umbrella)
+        {
+            return u;
         }
         if self.genre.is_empty() {
             return Umbrella::Other;
@@ -146,7 +146,7 @@ impl GenreMap {
                 return Err(MapError::Read {
                     path: path.display().to_string(),
                     source: e,
-                })
+                });
             }
         };
         let map: GenreMap = serde_json::from_str(&text).map_err(|e| MapError::Parse {

@@ -4,8 +4,8 @@
 
 use crate::db::preferences;
 use crate::db::tracks::{self, TrackRow};
-use crate::fs::events::{OrganizeApplied, OrganizeFailed, ORGANIZE_APPLIED, ORGANIZE_FAILED};
-use crate::fs::path::{render, resolve_collision, TrackFields};
+use crate::fs::events::{ORGANIZE_APPLIED, ORGANIZE_FAILED, OrganizeApplied, OrganizeFailed};
+use crate::fs::path::{TrackFields, render, resolve_collision};
 use prax_sqlite::raw::SqliteRawEngine;
 use std::path::PathBuf;
 use std::sync::Arc;

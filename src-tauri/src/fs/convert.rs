@@ -13,8 +13,8 @@
 
 use crate::db::tracks::{self, TrackRow};
 use crate::fs::events::{
-    ConvertComplete, ConvertFailed, ConvertProgress, ConvertStarted, CONVERT_COMPLETE,
-    CONVERT_FAILED, CONVERT_PROGRESS, CONVERT_STARTED, LIBRARY_CHANGED,
+    CONVERT_COMPLETE, CONVERT_FAILED, CONVERT_PROGRESS, CONVERT_STARTED, ConvertComplete,
+    ConvertFailed, ConvertProgress, ConvertStarted, LIBRARY_CHANGED,
 };
 use crate::fs::path;
 use lofty::file::TaggedFileExt;
@@ -25,8 +25,8 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Emitter, Runtime};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{mpsc, watch};
@@ -911,7 +911,7 @@ async fn convert_one(
                         format!("{first}; without cover art: {detail}")
                     }
                     _ => detail,
-                })
+                });
             }
             other => break other,
         }

@@ -2,7 +2,7 @@
 //! mismatches as `missing_source`, refreshes `verified_at` for all.
 
 use crate::db::tracks::{self, TrackRow};
-use crate::fs::events::{VerifyComplete, VerifyProgress, VERIFY_COMPLETE, VERIFY_PROGRESS};
+use crate::fs::events::{VERIFY_COMPLETE, VERIFY_PROGRESS, VerifyComplete, VerifyProgress};
 use crate::fs::hash;
 use prax_sqlite::raw::SqliteRawEngine;
 use std::path::Path;

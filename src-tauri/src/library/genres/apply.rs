@@ -2,10 +2,10 @@
 //! the files' own tags).
 
 use super::map::{ArtistGenre, GenreMap};
-use super::resolve::{fold_key, is_non_artist, ARTIST_FOLD_SQL};
+use super::resolve::{ARTIST_FOLD_SQL, fold_key, is_non_artist};
 use super::taxonomy::normalize_tag;
 use crate::db::tracks::set_genres_locked;
-use crate::fs::tags::{write_genre, TagsError};
+use crate::fs::tags::{TagsError, write_genre};
 use prax_sqlite::raw::SqliteRawEngine;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -58,12 +58,11 @@ pub fn target_genre(
     fold: &str,
     existing: Option<&str>,
 ) -> Option<String> {
-    if !is_non_artist(fold) {
-        if let Some(entry) = folded.get(fold) {
-            if entry.is_resolved() {
-                return Some(entry.genre.clone());
-            }
-        }
+    if !is_non_artist(fold)
+        && let Some(entry) = folded.get(fold)
+        && entry.is_resolved()
+    {
+        return Some(entry.genre.clone());
     }
     existing.and_then(normalize_tag)
 }

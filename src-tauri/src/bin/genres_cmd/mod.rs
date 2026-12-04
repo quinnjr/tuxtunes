@@ -4,11 +4,11 @@
 //! `match` stays thin.
 
 use std::path::Path;
-use tuxtunes::library::genres::apply::{apply, ApplyOpts};
+use tuxtunes::library::genres::apply::{ApplyOpts, apply};
 use tuxtunes::library::genres::map::{GenreMap, Source};
 use tuxtunes::library::genres::musicbrainz::MusicBrainz;
-use tuxtunes::library::genres::rebuild::{rebuild, RebuildOpts};
-use tuxtunes::library::genres::resolve::{resolve, ResolveOpts};
+use tuxtunes::library::genres::rebuild::{RebuildOpts, rebuild};
+use tuxtunes::library::genres::resolve::{ResolveOpts, resolve};
 
 #[derive(clap::Subcommand, Debug)]
 pub enum GenresCommand {

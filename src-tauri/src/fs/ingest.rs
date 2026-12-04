@@ -20,9 +20,9 @@
 use crate::db::preferences;
 use crate::db::tracks::{self, TrackRow};
 use crate::fs::artwork;
-use crate::fs::events::{IngestComplete, IngestFailed, INGEST_COMPLETE, INGEST_FAILED};
+use crate::fs::events::{INGEST_COMPLETE, INGEST_FAILED, IngestComplete, IngestFailed};
 use crate::fs::hash;
-use crate::fs::path::{self, render, TrackFields};
+use crate::fs::path::{self, TrackFields, render};
 use prax_sqlite::raw::SqliteRawEngine;
 use std::path::PathBuf;
 use std::sync::Arc;

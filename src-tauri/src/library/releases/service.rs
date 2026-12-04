@@ -1,19 +1,19 @@
 //! The app-side owner of the feed: at most one refresh at a time, run
 //! on the async runtime, reporting through `releases:*` events.
 
-use super::feed::{title_folds, Feed, ReleasePrefs};
+use super::feed::{Feed, ReleasePrefs, title_folds};
 use super::qobuz::{self, Qobuz};
-use super::refresh::{refresh, LibraryArtist, Progress, RefreshInput};
+use super::refresh::{LibraryArtist, Progress, RefreshInput, refresh};
 use crate::db::preferences::{self, KEY_RELEASE_PREFS};
 use crate::library::genres::map::GenreMap;
 use crate::library::genres::musicbrainz::MusicBrainz;
-use crate::library::genres::resolve::{artist_stats, fold_key, is_non_artist, ARTIST_FOLD_SQL};
+use crate::library::genres::resolve::{ARTIST_FOLD_SQL, artist_stats, fold_key, is_non_artist};
 use chrono::{Duration, Utc};
 use prax_sqlite::raw::SqliteRawEngine;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Runtime};
 
 /// Payload [`Progress`] after each batch.

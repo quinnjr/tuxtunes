@@ -11,7 +11,7 @@
 //! system trash, never `unlink`, so a surprise is recoverable.
 
 use crate::db::preferences;
-use crate::fs::events::{ReclaimComplete, ReclaimProgress, RECLAIM_COMPLETE, RECLAIM_PROGRESS};
+use crate::fs::events::{RECLAIM_COMPLETE, RECLAIM_PROGRESS, ReclaimComplete, ReclaimProgress};
 use crate::fs::hash;
 use crate::fs::path;
 use prax_query::filter::FilterValue;

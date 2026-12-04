@@ -221,10 +221,10 @@ pub(crate) fn expand_tokens(
             // (single-disc albums, missing year), also consume the
             // immediately-following separator char so `{disc:02}-{track}`
             // doesn't leave a dangling `-`.
-            if let Some(&next) = chars.peek() {
-                if matches!(next, '-' | '_' | ' ') {
-                    chars.next();
-                }
+            if let Some(&next) = chars.peek()
+                && matches!(next, '-' | '_' | ' ')
+            {
+                chars.next();
             }
         } else {
             out.push_str(&rendered);

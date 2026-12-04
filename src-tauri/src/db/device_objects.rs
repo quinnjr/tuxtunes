@@ -145,7 +145,7 @@ pub async fn remove_by_id(engine: &SqliteRawEngine, id: i64) -> Result<(), Devic
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{devices, Db};
+    use crate::db::{Db, devices};
 
     async fn tmp() -> (tempfile::NamedTempFile, Db, i64) {
         let file = tempfile::NamedTempFile::new().unwrap();

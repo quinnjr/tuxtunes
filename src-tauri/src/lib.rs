@@ -166,12 +166,11 @@ pub fn run() {
                         match crate::db::watch::changed_since(&conn, last).await {
                             Ok((v, changed)) => {
                                 last = v;
-                                if changed {
-                                    if let Err(e) =
+                                if changed
+                                    && let Err(e) =
                                         app_for_watch.emit(fs::events::LIBRARY_CHANGED, ())
-                                    {
-                                        log::warn!("db watch: emit failed: {e}");
-                                    }
+                                {
+                                    log::warn!("db watch: emit failed: {e}");
                                 }
                             }
                             Err(e) => {
@@ -248,28 +247,26 @@ pub fn run() {
                                 .get_webview_window("main")
                                 .and_then(|w| w.is_focused().ok())
                                 .unwrap_or(false);
-                            if !focused {
-                                if let Err(e) = integration::notify::show_track(row) {
-                                    log::warn!("notification failed: {e}");
-                                }
+                            if !focused && let Err(e) = integration::notify::show_track(row) {
+                                log::warn!("notification failed: {e}");
                             }
                         }
 
                         // MPRIS metadata update — track row goes into
                         // shared state and PropertiesChanged signals
                         // notify external consumers (gnome-shell etc.).
-                        if let Some(handle) = app.try_state::<integration::MprisHandle>() {
-                            if let Some(m) = &handle.mpris {
-                                let row_clone = row.clone();
-                                if let Err(e) =
-                                    integration::mpris::update_state(&m.conn, &m.state, |s| {
-                                        s.track = row_clone;
-                                        s.position_us = 0;
-                                    })
-                                    .await
-                                {
-                                    log::warn!("mpris track update failed: {e}");
-                                }
+                        if let Some(handle) = app.try_state::<integration::MprisHandle>()
+                            && let Some(m) = &handle.mpris
+                        {
+                            let row_clone = row.clone();
+                            if let Err(e) =
+                                integration::mpris::update_state(&m.conn, &m.state, |s| {
+                                    s.track = row_clone;
+                                    s.position_us = 0;
+                                })
+                                .await
+                            {
+                                log::warn!("mpris track update failed: {e}");
                             }
                         }
                     });
@@ -377,8 +374,8 @@ pub fn run() {
                         self, KEY_AUDIO_DEVICE, KEY_AUDIO_EXCLUSIVE, KEY_REPLAYGAIN_MODE,
                         KEY_VOLUME,
                     };
-                    use crate::playback::config::{PlaybackPrefs, ReplayGainMode};
                     use crate::playback::EngineCommand;
+                    use crate::playback::config::{PlaybackPrefs, ReplayGainMode};
                     let device_id = preferences::get::<String>(&db.engine, KEY_AUDIO_DEVICE)
                         .await
                         .ok()
@@ -419,8 +416,8 @@ pub fn run() {
                 let db = std::sync::Arc::clone(&state_ref.db);
                 runtime.spawn(async move {
                     use crate::db::{preferences, tracks};
-                    use crate::playback::stats::{decide, CountDecision};
                     use crate::playback::PlaybackTracking;
+                    use crate::playback::stats::{CountDecision, decide};
 
                     while let Some(event) = rx.recv().await {
                         match event {

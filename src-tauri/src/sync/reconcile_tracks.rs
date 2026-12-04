@@ -620,11 +620,7 @@ impl WarnThrottle {
 }
 
 fn nz(v: i64) -> Option<i64> {
-    if v > 0 {
-        Some(v)
-    } else {
-        None
-    }
+    if v > 0 { Some(v) } else { None }
 }
 
 fn resolve_user_state(

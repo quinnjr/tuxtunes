@@ -1475,10 +1475,12 @@ mod tests {
                 .unwrap(),
             vec![smart]
         );
-        assert!(ids_with_marker_prefix(&db.engine, "gen:artist:BandX100%")
-            .await
-            .unwrap()
-            .is_empty());
+        assert!(
+            ids_with_marker_prefix(&db.engine, "gen:artist:BandX100%")
+                .await
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(
             synced_smart_and_folder_ids(&db.engine).await.unwrap(),
             vec![s_smart, s_folder]
@@ -1532,10 +1534,12 @@ mod tests {
         assert_eq!(dead.len(), 2);
         assert!(dead.contains(&0xa1) && dead.contains(&0xa2));
         delete_many(&db.engine, &[]).await.unwrap();
-        assert!(regular_children_of(&db.engine, &[])
-            .await
-            .unwrap()
-            .is_empty());
+        assert!(
+            regular_children_of(&db.engine, &[])
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]

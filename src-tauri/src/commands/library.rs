@@ -605,10 +605,10 @@ async fn prune_cached_artwork(engine: &prax_sqlite::raw::SqliteRawEngine, artwor
     if path.parent().and_then(|p| p.file_name()) != Some(std::ffi::OsStr::new("artwork")) {
         return;
     }
-    if let Err(e) = std::fs::remove_file(path) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            log::warn!("could not remove the cached cover {artwork_path}: {e}");
-        }
+    if let Err(e) = std::fs::remove_file(path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        log::warn!("could not remove the cached cover {artwork_path}: {e}");
     }
 }
 

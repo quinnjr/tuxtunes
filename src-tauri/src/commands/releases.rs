@@ -1,10 +1,10 @@
 //! "New From Your Artists" Tauri commands.
 
 use crate::db::preferences::{self, KEY_RELEASE_PREFS};
-use crate::library::releases::feed::{needs_recheck, Release};
+use crate::library::releases::ReleasePrefs;
+use crate::library::releases::feed::{Release, needs_recheck};
 use crate::library::releases::musicbrainz::{cover_art_url, musicbrainz_url};
 use crate::library::releases::qobuz;
-use crate::library::releases::ReleasePrefs;
 use crate::runtime::AppState;
 use chrono::{DateTime, Duration, Utc};
 

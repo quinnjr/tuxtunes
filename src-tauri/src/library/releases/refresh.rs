@@ -3,9 +3,9 @@
 //! Qobuz albums. Pure over [`ReleaseSearch`] and [`AlbumLookup`] so it
 //! runs in tests without a network.
 
-use super::feed::{sort_newest_first, title_folds, ArtistRef, Feed, QobuzAlbum, Release};
+use super::feed::{ArtistRef, Feed, QobuzAlbum, Release, sort_newest_first, title_folds};
 use super::musicbrainz::{
-    is_mbid, parse_page, release_group_query, ReleaseSearch, BATCH, MAX_PAGES, PAGE,
+    BATCH, MAX_PAGES, PAGE, ReleaseSearch, is_mbid, parse_page, release_group_query,
 };
 use super::qobuz::{AlbumLookup, AppIdRejected};
 use crate::library::genres::musicbrainz::Rejected;
@@ -814,7 +814,7 @@ impl<S: ReleaseSearch, Q: AlbumLookup> Run<'_, S, Q> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -1484,10 +1484,11 @@ mod tests {
         assert_eq!(matched.iter().filter(|m| **m).count(), 1);
         // The timed-out release was not marked as checked, so it is
         // asked again next run rather than waiting out a miss.
-        assert!(feed
-            .releases
-            .iter()
-            .any(|r| r.qobuz.is_none() && r.qobuz_checked.is_none()));
+        assert!(
+            feed.releases
+                .iter()
+                .any(|r| r.qobuz.is_none() && r.qobuz_checked.is_none())
+        );
     }
 
     #[tokio::test]
@@ -1934,10 +1935,11 @@ mod tests {
         let feed = refresh(&mb, NO_QOBUZ, input(artists), cached_feed(&keys), |_, _| {})
             .await
             .unwrap();
-        assert!(feed
-            .last_error
-            .unwrap()
-            .starts_with("3 artist lookups failed"));
+        assert!(
+            feed.last_error
+                .unwrap()
+                .starts_with("3 artist lookups failed")
+        );
     }
 
     #[tokio::test]

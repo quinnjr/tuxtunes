@@ -9,7 +9,7 @@
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux-informational">
   <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2.x-24C8DB">
   <img alt="Angular" src="https://img.shields.io/badge/Angular-22-DD0031">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-000000">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-000000">
   <img alt="License" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
 </p>
 
@@ -164,7 +164,7 @@ Optional: `ffmpeg` — required only for file conversion (FLAC / M4A).
 
 ## Build from source
 
-**Toolchain:** Rust (stable, 2021 edition) · Node.js 22+ · pnpm 11+ ·
+**Toolchain:** Rust 1.100.1+ (2024 edition) · Node.js 22+ · pnpm 11+ ·
 `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev`,
 `libssl-dev`, `libmpv-dev`, `pkg-config`
 
@@ -183,7 +183,7 @@ For frontend-only work, `pnpm start` serves the UI alone (Tauri `invoke` calls w
 
 ### Windows
 
-**Toolchain:** Rust (stable, MSVC) with the Visual Studio C++ build tools · Node.js 22+ ·
+**Toolchain:** Rust 1.100.1+ (MSVC) with the Visual Studio C++ build tools · Node.js 22+ ·
 pnpm 11+ · [7-Zip](https://www.7-zip.org/) · WebView2 (preinstalled on Windows 11).
 
 Windows has no system libmpv, so fetch a prebuilt one first (the

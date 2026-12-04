@@ -8,8 +8,8 @@
 //! Refreshes triggered by the app's own writes are redundant but
 //! harmless — the queries are idempotent.
 
-use prax_sqlite::raw::SqliteRawEngine;
 use prax_sqlite::SqliteConnection;
+use prax_sqlite::raw::SqliteRawEngine;
 
 /// How often the app polls for external changes.
 pub const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
