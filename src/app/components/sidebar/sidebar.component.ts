@@ -14,7 +14,7 @@ import { PlaybackService } from '../../services/playback.service';
 import { ReleasesService } from '../../services/releases.service';
 import { SyncService } from '../../services/sync.service';
 import { LibraryView, UiService, filtersLibrary } from '../../services/ui.service';
-import { Device } from '../../models/device';
+import { Device, deviceLocation } from '../../models/device';
 
 /** A playlist plus its (already-sorted) children, for the sidebar tree. */
 export interface PlaylistNode {
@@ -166,7 +166,7 @@ export class SidebarComponent implements OnInit {
   }
 
   protected deviceTitle(device: Device): string {
-    const where = device.mountPath ?? device.deviceKey;
+    const where = deviceLocation(device);
     return this.isAttached(device) ? `${device.name} — ${where}` : `${device.name} (not connected)`;
   }
 

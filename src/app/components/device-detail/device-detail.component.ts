@@ -6,6 +6,7 @@ import {
   DeviceProgress,
   DeviceWarning,
   SelectionEntry,
+  deviceLocation,
 } from '../../models/device';
 import { formatByteSize } from '../../utils/format';
 import { DeviceService } from '../../services/device.service';
@@ -24,6 +25,7 @@ export class DeviceDetailComponent {
 
   /** Whether the raw sync log is expanded. */
   protected readonly logOpen = signal(false);
+  protected readonly location = deviceLocation;
 
   /**
    * Selection as the user has left it, ahead of the round-trip.

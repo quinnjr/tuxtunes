@@ -4,9 +4,17 @@
       <div class="flex min-w-0 flex-col">
         <span class="truncate font-medium text-text-primary" data-testid="device-name">
           {{ device.name }}
+          @if (device.kind === 'wpd') {
+            <span
+              class="ml-1 rounded border border-border px-1 align-middle text-caption font-normal text-text-muted"
+              title="Native MTP on Windows is new. If a sync misbehaves, add the device's folder with Add Device instead."
+              data-testid="device-beta"
+              >Beta</span
+            >
+          }
         </span>
         <span class="truncate text-caption text-text-muted">
-          {{ device.mountPath ?? device.deviceKey }} › {{ device.rootPath }}
+          {{ location(device) }} › {{ device.rootPath }}
         </span>
       </div>
       <div class="ml-auto flex items-center gap-2">
