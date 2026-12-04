@@ -48,7 +48,9 @@ pub fn enumerate(mpv: &Mpv) -> Result<Vec<AudioDevice>, DeviceError> {
             Some(AudioDevice {
                 id: name.to_string(),
                 description: description.to_string(),
-                supports_exclusive: name.starts_with("alsa/hw:") || name.starts_with("pipewire"),
+                supports_exclusive: name.starts_with("alsa/hw:")
+                    || name.starts_with("pipewire")
+                    || name.starts_with("wasapi/"),
                 supports_dsd: false,
             })
         })

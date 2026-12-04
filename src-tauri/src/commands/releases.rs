@@ -173,13 +173,13 @@ pub fn is_allowed_link(url: &str) -> bool {
     })
 }
 
-/// Open a release link in the default browser; see [`super::xdg_open`].
+/// Open a release link in the default browser; see [`super::open_external`].
 #[tauri::command]
 pub async fn open_release_link(url: String) -> Result<(), String> {
     if !is_allowed_link(&url) {
         return Err(format!("not a Qobuz or MusicBrainz link: {url}"));
     }
-    super::xdg_open(std::ffi::OsStr::new(&url))
+    super::open_external(std::ffi::OsStr::new(&url))
 }
 
 #[cfg(test)]

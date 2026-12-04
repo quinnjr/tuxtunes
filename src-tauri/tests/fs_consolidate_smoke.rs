@@ -96,8 +96,8 @@ async fn consolidate_moves_copies_and_leaves_files_as_appropriate() {
         .await
         .unwrap();
     assert_eq!(
-        row.file_path,
-        scheme_path(&lib_root, "Dropped").display().to_string()
+        PathBuf::from(&row.file_path),
+        scheme_path(&lib_root, "Dropped")
     );
     assert!(
         !dropped.exists(),
@@ -108,8 +108,8 @@ async fn consolidate_moves_copies_and_leaves_files_as_appropriate() {
         .await
         .unwrap();
     assert_eq!(
-        row.file_path,
-        scheme_path(&lib_root, "Outside").display().to_string()
+        PathBuf::from(&row.file_path),
+        scheme_path(&lib_root, "Outside")
     );
     assert!(PathBuf::from(&row.file_path).exists());
     assert!(
@@ -168,11 +168,8 @@ async fn consolidate_counts_a_missing_file_apart_and_carries_on() {
         .await
         .unwrap();
     assert_eq!(
-        row.file_path,
-        lib_root
-            .join("Someone/Album/00 - Real.flac")
-            .display()
-            .to_string(),
+        PathBuf::from(&row.file_path),
+        lib_root.join("Someone/Album/00 - Real.flac"),
         "one missing file must not abandon the rest of the walk"
     );
 }

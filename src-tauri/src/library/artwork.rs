@@ -323,6 +323,7 @@ mod tests {
         assert_eq!(std::fs::read(side).unwrap(), PNG);
     }
 
+    #[cfg(unix)]
     #[test]
     fn resolve_for_files_skips_unreadable_sidecar_and_falls_through() {
         use std::os::unix::fs::PermissionsExt;

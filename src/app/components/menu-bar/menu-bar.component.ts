@@ -187,7 +187,8 @@ export class MenuBarComponent implements OnDestroy {
   private reportSkipped(failed: string[], handled: number): void {
     if (failed.length === 0) return;
     const [first] = failed;
-    const name = first.split('/').pop() ?? first;
+    // Either separator: Windows paths come back with backslashes.
+    const name = first.split(/[\\/]/).pop() ?? first;
     const rest = failed.length - 1;
     const tail = rest > 0 ? ` and ${rest} more` : '';
     this.ui.lastError.set(

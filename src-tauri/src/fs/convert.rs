@@ -557,10 +557,17 @@ async fn resolve_target(
     Ok(dest)
 }
 
+/// `CREATE_NO_WINDOW`: keeps a console-subsystem child (ffmpeg) from
+/// opening a console window under the windowless release GUI.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// Whether an `ffmpeg` we can drive is on PATH.
 pub fn ffmpeg_available() -> bool {
-    std::process::Command::new("ffmpeg")
-        .arg("-version")
+    let mut cmd = std::process::Command::new("ffmpeg");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, CREATE_NO_WINDOW);
+    cmd.arg("-version")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
@@ -956,7 +963,12 @@ async fn run_ffmpeg(
     cancel: &mut BatchCancel,
     emit_progress: &(dyn Fn(Option<u8>) + Sync),
 ) -> anyhow::Result<Encode> {
-    let mut child = tokio::process::Command::new("ffmpeg")
+    let mut cmd = tokio::process::Command::new("ffmpeg");
+    // The release GUI has no console; without this every encode would
+    // flash one up.
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let mut child = cmd
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1139,7 +1151,13 @@ mod tests {
                 .unwrap()
                 .output_dir
         };
-        assert_eq!(with("  /exports "), Some("/exports".into()));
+        // Absolute means drive-qualified on Windows.
+        let abs = if cfg!(windows) {
+            r"C:\exports"
+        } else {
+            "/exports"
+        };
+        assert_eq!(with(&format!("  {abs} ")), Some(abs.into()));
         assert_eq!(with("   "), None);
         assert_eq!(with("relative/dir"), None);
         let home = dirs::home_dir().unwrap();

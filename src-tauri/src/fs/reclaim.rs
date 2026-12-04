@@ -389,6 +389,7 @@ mod tests {
         assert!(original.is_file() && managed.is_file());
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn reclaim_all_headless_skips_same_file_original() {
         let tmp = tempfile::tempdir().unwrap();
@@ -416,6 +417,7 @@ mod tests {
 
     /// chmod-based failure injection below assumes a non-root user (the
     /// developer workstation and CI); root ignores permission bits.
+    #[cfg(unix)]
     #[tokio::test]
     async fn reclaim_all_headless_counts_a_hash_failure() {
         use std::os::unix::fs::PermissionsExt;
@@ -441,6 +443,7 @@ mod tests {
         assert!(original.is_file(), "nothing trashed on hash failure");
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn reclaim_all_headless_counts_a_trash_failure() {
         use std::os::unix::fs::PermissionsExt;

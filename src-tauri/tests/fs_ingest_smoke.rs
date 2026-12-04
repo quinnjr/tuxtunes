@@ -298,13 +298,13 @@ async fn ingest_organizes_a_file_dropped_elsewhere_under_the_library_root() {
         .expect("ingest-complete");
 
     let row = tuxtunes::db::tracks::get(&db.engine, row_id).await.unwrap();
-    assert_eq!(
-        row.file_path,
-        lib_root.join(SCHEME_REL).display().to_string()
-    );
+    assert_eq!(PathBuf::from(&row.file_path), lib_root.join(SCHEME_REL));
     assert!(PathBuf::from(&row.file_path).exists());
 }
 
+// Unix-only: a read-only attribute on a Windows directory does not stop
+// files being created in it, so there is no copy failure to inject.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn ingest_does_not_mark_missing_source_when_the_source_still_reads() {
     let tmp = tempfile::tempdir().unwrap();
@@ -312,13 +312,10 @@ async fn ingest_does_not_mark_missing_source_when_the_source_still_reads() {
     // source the row points at is perfectly playable.
     let lib_root = tmp.path().join("lib");
     std::fs::create_dir_all(&lib_root).unwrap();
-    let mut perms = std::fs::metadata(&lib_root).unwrap().permissions();
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        perms.set_mode(0o500);
+        std::fs::set_permissions(&lib_root, std::fs::Permissions::from_mode(0o500)).unwrap();
     }
-    std::fs::set_permissions(&lib_root, perms).unwrap();
 
     let src = tmp.path().join("source.flac");
     std::fs::write(&src, vec![0xABu8; 1024]).unwrap();
