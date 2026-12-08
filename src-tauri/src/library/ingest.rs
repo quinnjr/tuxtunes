@@ -350,6 +350,12 @@ pub async fn pending_copies(
     let root = crate::db::preferences::get_library_root(engine)
         .await
         .map_err(|e| IngestError::Db(anyhow::Error::from(e)))?;
+    // Network-library rows are in place by design, never pending. Checked
+    // first, so their paths are not canonicalized (a `stat` each, over
+    // the network, possibly against a hung share).
+    let network = crate::library::network::list(engine)
+        .await
+        .map_err(|e| IngestError::Db(anyhow::Error::from(e)))?;
     let prefix = format!("{}%", dir.display());
     let rows = engine
         .raw_sql_query(
@@ -365,6 +371,9 @@ pub async fn pending_copies(
             let json = row.into_json();
             let id = json.get("id").and_then(|v| v.as_i64())?;
             let file_path = json.get("file_path").and_then(|v| v.as_str())?;
+            if crate::library::network::find(&network, Path::new(file_path)).is_some() {
+                return None;
+            }
             (!crate::fs::path::is_under(&root, Path::new(file_path)))
                 .then(|| (id, std::path::PathBuf::from(file_path)))
         })
