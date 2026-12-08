@@ -1,9 +1,9 @@
 //! Tauri commands for outbound device sync.
 
 use crate::db::devices::{self, DeviceRow, DeviceSettings, SelectionEntry};
-use crate::device::engine::{self, SharedTransport};
-use crate::device::transport::fs::FsTransport;
+use crate::device::engine;
 use crate::device::transport::StorageInfo;
+use crate::device::worker::transport_for;
 use crate::runtime::AppState;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -128,16 +128,18 @@ pub async fn pick_and_add_device(
     Ok(Some(id))
 }
 
-/// Re-stat every known filesystem device and report which are present.
+/// Re-stat every known filesystem device and report which are present;
+/// on Windows, also find attached MTP devices.
 ///
 /// Sets `last_seen_at` for devices whose mount is still a directory and
 /// **clears** it for those that are not, so the sidebar can dim a
 /// device that has been unplugged. Without the clear, `last_seen_at`
 /// would be set once at insert and every device would read as attached
-/// forever.
+/// forever. Each storage of an attached MTP device is registered (or
+/// re-seen) as a `wpd` device; known ones that are gone are dimmed.
 ///
-/// Phase 1 has no hotplug enumeration; that arrives with the MTP
-/// backend. Returns the refreshed list so the UI has one round trip.
+/// There is no hotplug enumeration yet: this runs when the user asks.
+/// Returns the refreshed list so the UI has one round trip.
 #[tauri::command]
 pub async fn refresh_devices(state: tauri::State<'_, AppState>) -> Result<Vec<DeviceRow>, String> {
     let rows = devices::list(&state.db.engine)
@@ -159,9 +161,67 @@ pub async fn refresh_devices(state: tauri::State<'_, AppState>) -> Result<Vec<De
             .await
             .map_err(|e| e.to_string())?;
     }
+    #[cfg(windows)]
+    refresh_wpd(&state.db.engine, &rows).await?;
     devices::list(&state.db.engine)
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Register every storage of every attached MTP device, and dim known
+/// ones that are no longer there.
+///
+/// A scan that fails or stalls leaves the rows as they were: one
+/// misbehaving device must not make the others read as unplugged.
+#[cfg(windows)]
+async fn refresh_wpd(
+    engine: &prax_sqlite::raw::SqliteRawEngine,
+    rows: &[DeviceRow],
+) -> Result<(), String> {
+    use crate::device::transport::wpd;
+
+    // Opening each device can block on one that is mid-unplug.
+    const SCAN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+    let scan = tokio::task::spawn_blocking(wpd::discover);
+    let found = match tokio::time::timeout(SCAN_TIMEOUT, scan).await {
+        Ok(joined) => match joined.map_err(|e| e.to_string())? {
+            Ok(found) => found,
+            Err(e) => {
+                log::warn!("MTP device scan failed: {e}");
+                return Ok(());
+            }
+        },
+        Err(_) => {
+            log::warn!("MTP device scan timed out");
+            return Ok(());
+        }
+    };
+
+    let mut present = std::collections::HashSet::new();
+    for d in &found {
+        // Inserts with `last_seen_at` set, or re-sees an existing row
+        // without touching a name the user changed.
+        let id = devices::upsert_by_key(
+            engine,
+            &d.locator.key(),
+            &d.name,
+            wpd::KIND,
+            None,
+            d.key_is_weak,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        present.insert(id);
+    }
+    for row in rows
+        .iter()
+        .filter(|r| r.kind == wpd::KIND && !present.contains(&r.id))
+    {
+        devices::set_seen(engine, row.id, false)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -236,13 +296,14 @@ pub async fn preview_device_sync(
     let device = devices::get(&state.db.engine, device_id)
         .await
         .map_err(|e| e.to_string())?;
-    // Constructing the transport canonicalises the mount, which blocks
-    // on a wedged one; keep it off the runtime like every other
-    // filesystem call in this file.
+    // Constructing the transport canonicalises the mount, or opens the
+    // MTP device, and either can block on wedged hardware; keep it off
+    // the runtime like every other device call in this file.
     let row = device.clone();
-    let transport = tokio::task::spawn_blocking(move || filesystem_transport(&row))
+    let transport = tokio::task::spawn_blocking(move || transport_for(&row))
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     let (plan, skips, _notes) = engine::build_plan(&state.db.engine, &device, &transport)
         .await
         .map_err(|e| e.to_string())?;
@@ -296,25 +357,6 @@ pub async fn cancel_device_sync(
     state.devices.cancel(device_id)
 }
 
-/// Build a read-only transport for the preview path.
-///
-/// Only filesystem devices are reachable in Phase 1; the MTP and WPD
-/// backends replace this with the worker's shared resolver.
-fn filesystem_transport(device: &DeviceRow) -> Result<SharedTransport, String> {
-    if device.kind != "filesystem" {
-        return Err(format!(
-            "no transport for device kind '{}' yet",
-            device.kind
-        ));
-    }
-    let mount = device
-        .mount_path
-        .as_deref()
-        .filter(|m| !m.is_empty())
-        .ok_or_else(|| "filesystem device has no mount path".to_string())?;
-    Ok(Arc::new(FsTransport::new(PathBuf::from(mount))))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,7 +405,7 @@ mod tests {
     async fn a_device_with_no_selection_previews_as_a_no_op() {
         let (_f, _m, db, id) = setup().await;
         let device = devices::get(&db.engine, id).await.unwrap();
-        let t = filesystem_transport(&device).unwrap();
+        let t = transport_for(&device).unwrap();
         let (plan, skips, _) = engine::build_plan(&db.engine, &device, &t).await.unwrap();
         assert!(plan.adds.is_empty());
         assert!(skips.is_empty());
@@ -385,7 +427,7 @@ mod tests {
             .unwrap();
 
         let device = devices::get(&db.engine, id).await.unwrap();
-        let t = filesystem_transport(&device).unwrap();
+        let t = transport_for(&device).unwrap();
         let (plan, _, _) = engine::build_plan(&db.engine, &device, &t).await.unwrap();
 
         assert_eq!(plan.adds.len(), 1);
@@ -428,9 +470,9 @@ mod tests {
             mirror_deletes: true,
             write_playlist_objects: true,
         };
-        let err = match filesystem_transport(&device) {
-            Ok(_) => panic!("mtp should have no transport in phase 1"),
-            Err(e) => e,
+        let err = match transport_for(&device) {
+            Ok(_) => panic!("mtp has no backend yet"),
+            Err(e) => e.to_string(),
         };
         assert!(err.contains("mtp"), "{err}");
     }

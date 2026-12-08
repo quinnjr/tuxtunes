@@ -52,11 +52,57 @@ export const defaultInvoke = async (cmd: string): Promise<unknown> => {
   if (cmd === 'get_convert_prefs' || cmd === 'set_convert_prefs') {
     return DEFAULT_CONVERT_PREFS;
   }
+  if (cmd === 'get_new_releases') {
+    return {
+      checked_at: null,
+      running: false,
+      started: false,
+      window_days: 90,
+      fetched_window_days: null,
+      releases: [],
+      last_error: null,
+      qobuz_error: null,
+    };
+  }
+  if (cmd === 'get_release_prefs' || cmd === 'set_release_prefs') {
+    return { window_days: 90, qobuz_app_id: null };
+  }
   if (cmd === 'get_audio_prefs') {
     return { device_id: null, exclusive: false, replaygain_mode: 'off' };
   }
   return undefined;
 };
+
+export interface TauriBridge {
+  convertFileSrc: (path: string, protocol?: string) => string;
+  invoke: ReturnType<typeof vi.fn>;
+  transformCallback: ReturnType<typeof vi.fn>;
+}
+
+/**
+ * Install the webview bridge `@tauri-apps/api` reads at call time.
+ *
+ * Specs that render a component importing `convertFileSrc` directly used
+ * `vi.mock('@tauri-apps/api/core')` for this, but module mocks share a
+ * registry and can leak into `tauri.service.spec`, which deliberately drives
+ * the real service and installs its own bridge. Stubbing the bridge keeps
+ * those two approaches from racing.
+ */
+export function installTauriBridge(
+  convertFileSrc: (path: string) => string = (path) => `asset://${path}`,
+): TauriBridge {
+  const bridge: TauriBridge = {
+    convertFileSrc: (path) => convertFileSrc(path),
+    invoke: vi.fn(async () => undefined),
+    transformCallback: vi.fn(() => 0),
+  };
+  (globalThis as { __TAURI_INTERNALS__?: TauriBridge }).__TAURI_INTERNALS__ = bridge;
+  return bridge;
+}
+
+export function removeTauriBridge(): void {
+  delete (globalThis as { __TAURI_INTERNALS__?: TauriBridge }).__TAURI_INTERNALS__;
+}
 
 export function tauriStub(
   invokeImpl: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> = defaultInvoke,

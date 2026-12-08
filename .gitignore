@@ -65,3 +65,6 @@ coverage/
 
 # git worktrees for feature/bugfix/hotfix branches
 .worktrees/
+
+# libmpv for Windows builds (scripts/fetch-libmpv.ps1)
+/src-tauri/mpv

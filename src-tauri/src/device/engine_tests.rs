@@ -9,17 +9,17 @@
 //! the `.tuxpart` cleanup actually holds.
 
 use super::engine::SharedTransport;
-use super::engine::{build_plan, resolve_selection, run, EngineError};
+use super::engine::{EngineError, build_plan, resolve_selection, run};
 use super::events::{DevicePhase, DeviceWarningKind};
 use super::observer::RecordingObserver;
 use super::transport::fake::{FakeTransport, Fault};
 use super::transport::{DevicePath, DeviceTransport};
 use crate::db::device_objects;
 use crate::db::devices::{self, DeviceRow, SelectionEntry};
-use crate::db::{playlists as db_playlists, Db};
+use crate::db::{Db, playlists as db_playlists};
 use prax_query::filter::FilterValue;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 /// A library with three tracks (real files on disk) in one album, plus
 /// a regular playlist holding all three, and a filesystem device whose
@@ -321,10 +321,12 @@ async fn resolve_selection_deduplicates_across_entries() {
 #[tokio::test]
 async fn resolve_selection_of_nothing_is_empty() {
     let f = fixture().await;
-    assert!(resolve_selection(&f.db.engine, &[])
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(
+        resolve_selection(&f.db.engine, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 // ---------------------------------------------------------------- //
@@ -589,10 +591,11 @@ async fn mirror_deletes_off_leaves_orphans_in_place() {
     .unwrap();
 
     assert_eq!(done.deleted, 0);
-    assert!(t
-        .stat(&DevicePath::new("/Music/Bonobo/Migration/01 Kerala.flac"))
-        .unwrap()
-        .is_some());
+    assert!(
+        t.stat(&DevicePath::new("/Music/Bonobo/Migration/01 Kerala.flac"))
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -821,10 +824,11 @@ async fn one_unreadable_track_does_not_prune_the_others() {
         done.deleted, 0,
         "a track we could not read is not a track the user deselected"
     );
-    assert!(t
-        .stat(&DevicePath::new("/Music/Bonobo/Migration/02 Outlier.flac"))
-        .unwrap()
-        .is_some());
+    assert!(
+        t.stat(&DevicePath::new("/Music/Bonobo/Migration/02 Outlier.flac"))
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -857,10 +861,11 @@ async fn a_device_without_rename_writes_straight_to_the_destination() {
         t.files().iter().all(|(p, _)| !p.contains(".tuxpart-")),
         "no staging file should exist on a transport that cannot rename"
     );
-    assert!(t
-        .files()
-        .iter()
-        .any(|(p, _)| p == "/Music/Bonobo/Migration/01 Kerala.flac"));
+    assert!(
+        t.files()
+            .iter()
+            .any(|(p, _)| p == "/Music/Bonobo/Migration/01 Kerala.flac")
+    );
 }
 
 #[tokio::test]
@@ -1130,9 +1135,10 @@ async fn playlist_objects_are_skipped_when_the_device_opts_out() {
     .await
     .unwrap();
     assert!(t.playlist_objects().is_empty());
-    assert!(t
-        .read_to_string("/Music/Playlists/Favourites.m3u8")
-        .is_some());
+    assert!(
+        t.read_to_string("/Music/Playlists/Favourites.m3u8")
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -1170,9 +1176,10 @@ async fn a_smart_playlist_resolves_at_sync_time() {
     .unwrap();
 
     assert_eq!(done.added, 3);
-    assert!(t
-        .read_to_string("/Music/Playlists/Migration.m3u8")
-        .is_some());
+    assert!(
+        t.read_to_string("/Music/Playlists/Migration.m3u8")
+            .is_some()
+    );
 }
 
 // ---------------------------------------------------------------- //

@@ -104,8 +104,7 @@ pub async fn upsert_by_key(
     // table's DEFAULTs: `schema.prax` is the source of truth and its
     // generated DDL carries no defaults, so relying on them would break
     // the first insert the moment the schema is regenerated.
-    let sql =
-        "INSERT INTO devices (device_key, name, kind, mount_path, key_is_weak, last_seen_at, \
+    let sql = "INSERT INTO devices (device_key, name, kind, mount_path, key_is_weak, last_seen_at, \
                 selection, profile_override, transcode_policy, stats_cursors, conflict_rules) \
                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, '[]', '{}', '{}', '{}', '{}') \
                ON CONFLICT(device_key) DO UPDATE SET \
@@ -241,7 +240,7 @@ fn deserialize_row(v: serde_json::Value) -> serde_json::Result<DeviceRow> {
         _ => {
             return Err(<serde_json::Error as serde::de::Error>::custom(
                 "row is not an object",
-            ))
+            ));
         }
     };
     let parsed = match obj.remove("selection") {

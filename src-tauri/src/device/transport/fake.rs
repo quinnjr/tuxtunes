@@ -255,7 +255,7 @@ impl DeviceTransport for FakeTransport {
                     return Err(TransportError::Other(anyhow::anyhow!(
                         "{} exists as a file",
                         cursor.as_str()
-                    )))
+                    )));
                 }
                 Some(Node::Dir) => {}
                 None => {
@@ -422,9 +422,10 @@ mod tests {
     fn playlist_object_failure_is_injectable() {
         let t = FakeTransport::new();
         t.fail_playlist_objects();
-        assert!(t
-            .create_playlist_object(&DevicePath::new("/a.m3u8"), &[])
-            .is_err());
+        assert!(
+            t.create_playlist_object(&DevicePath::new("/a.m3u8"), &[])
+                .is_err()
+        );
     }
 
     #[test]

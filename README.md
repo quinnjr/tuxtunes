@@ -9,7 +9,7 @@
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux-informational">
   <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2.x-24C8DB">
   <img alt="Angular" src="https://img.shields.io/badge/Angular-22-DD0031">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-000000">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-000000">
   <img alt="License" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue">
 </p>
 
@@ -33,6 +33,16 @@ library that keeps working after iTunes is gone.
   filesystem, with relink and verify passes for anything that moved.
 - Tag reading via [`lofty`](https://crates.io/crates/lofty), embedded + folder artwork
   extraction, and content hashing for duplicate and move detection.
+- **Network libraries**: play music straight from a NAS. Mount the share (SMB/NFS, a gvfs
+  mount, a drive letter or UNC path) and add the folder in Settings → Network Libraries.
+  Tracks are added in place: copy-on-add, Reorganize, Reclaim Space and keep-organized never
+  copy, move, rename or trash them (Move to Trash, which you ask for, still does). While the
+  share is offline they stay in the library instead of being flagged missing, and playing
+  one says the NAS is unreachable instead of skipping through the rest of the share. Play,
+  scans, Verify and artwork lookups give up on a hung mount after a few seconds rather than
+  freezing; tag edits and the CLI do not yet. Verify only checks that these files are present
+  instead of re-hashing the NAS, scans show their progress, and mpv reads ahead into a 64 MiB
+  cache so playback rides out network hiccups.
 - Optional **managed library**: files are organized on disk from a template scheme —
   `{album_artist}/{album}/{disc:02}-{track:02} - {title}.{ext}` by default — and re-filed
   automatically when metadata changes (`keep_organized`).
@@ -84,10 +94,24 @@ library that keeps working after iTunes is gone.
   device yourself are never touched.
 - Dry-run preview before every sync: what will be copied, replaced, removed and skipped,
   and how many bytes it will move.
-- Today this reaches devices through a **mounted path** — gvfs/mtpfs mounts, SD-card
-  readers, and DAPs in USB mass-storage mode. Native MTP (libmtp on Linux, Windows
-  Portable Devices on Windows) and lossless transcoding for codecs Android cannot decode
-  are the next phases; see `docs/mtp-windows-verification.md` for the Windows status.
+- Reaches devices through a **mounted path** — gvfs/mtpfs mounts, SD-card readers, and
+  DAPs in USB mass-storage mode — and, on Windows, through **native MTP** (Windows
+  Portable Devices, beta): attached phones and DAPs appear when you rescan, one entry per
+  storage. Native MTP on Linux (libmtp) and lossless transcoding for codecs Android cannot
+  decode are the next phases; see `docs/mtp-windows-verification.md` for the Windows status.
+
+**New From Your Artists**
+
+- A **New Releases** view in the sidebar: a cover grid of the albums, EPs and singles your
+  library's artists put out in the last 90 days (30 days to a year, in Settings → New
+  Releases). Compilations and DJ mixes are left out; albums you already own are badged.
+- Release data comes from [MusicBrainz](https://musicbrainz.org/) and covers from the
+  Cover Art Archive. Artists are looked up once and cached, reusing any MBIDs the genre
+  resolver already found, and one query covers 25 artists, so later checks are quick.
+- Each card opens the release on **Qobuz**. With a Qobuz app ID set, it opens the exact album
+  page and shows Qobuz's cover. Without one, it opens a Qobuz search.
+- Nothing is sent anywhere until you press **Check for New Releases** the first time;
+  after that the feed refreshes itself once a day.
 
 **Desktop integration**
 
@@ -151,7 +175,7 @@ Optional: `ffmpeg` — required only for file conversion (FLAC / M4A).
 
 ## Build from source
 
-**Toolchain:** Rust (stable, 2021 edition) · Node.js 22+ · pnpm 11+ ·
+**Toolchain:** Rust 1.100.1+ (2024 edition) · Node.js 22+ · pnpm 11+ ·
 `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev`,
 `libssl-dev`, `libmpv-dev`, `pkg-config`
 
@@ -167,6 +191,25 @@ pnpm exec tauri build                           # release bundle
 
 `tauri dev` starts the Angular dev server on **:4300** and launches the shell against it.
 For frontend-only work, `pnpm start` serves the UI alone (Tauri `invoke` calls will fail).
+
+### Windows
+
+**Toolchain:** Rust 1.100.1+ (MSVC) with the Visual Studio C++ build tools · Node.js 22+ ·
+pnpm 11+ · [7-Zip](https://www.7-zip.org/) · WebView2 (preinstalled on Windows 11).
+
+Windows has no system libmpv, so fetch a prebuilt one first (the
+[shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake) build that mpv.io links):
+
+```powershell
+pwsh scripts/fetch-libmpv.ps1        # → src-tauri/mpv (or set TUXTUNES_MPV_DIR)
+pnpm exec tauri dev
+pnpm exec tauri build --bundles nsis # installer ships libmpv-2.dll beside the exe
+```
+
+The build script links against it and copies `libmpv-2.dll` next to the built
+executables, so `cargo test` and `tauri dev` work without touching `PATH`. Put
+`ffmpeg` on `PATH` for file conversion. Linux desktop integration (MPRIS, the
+D-Bus media keys) is not available on Windows; everything else is.
 
 ## `tuxtunes-cli`
 
@@ -184,6 +227,13 @@ tuxtunes-cli import ~/Music/_incoming
 # trash, never unlink.
 tuxtunes-cli reclaim
 
+# Re-read each track's file tags and fill in any track/disc number the
+# library is missing — rows imported before the probe read them, or
+# FLAC/OGG files whose DISCNUMBER is written as "current/total". Numbers
+# already set are never overwritten and user-edited rows are left alone;
+# safe to re-run.
+tuxtunes-cli rescan-tags
+
 # Point at an iTunes library and remap its media paths
 tuxtunes-cli source add \
   --name "Old Windows library" \
@@ -193,6 +243,18 @@ tuxtunes-cli source add \
 tuxtunes-cli source list
 tuxtunes-cli sync run --all      # or: sync run <id>
 tuxtunes-cli source remove <id>
+
+# Genre cleanup + per-artist playlists, in three re-runnable steps.
+# resolve asks MusicBrainz what each artist plays (1 request/sec, cached
+# in genre_map.json beside the database; hand-edit an entry and mark it
+# "source": "manual" to pin it). apply writes those genres onto every
+# track row and file tag. rebuild replaces the synced smart playlists and
+# folders with one folder per genre, each holding "All <Genre>" plus one
+# smart playlist per artist with at least --min-tracks tracks.
+tuxtunes-cli genres resolve
+tuxtunes-cli genres apply --dry-run     # then without --dry-run
+tuxtunes-cli genres apply --retag       # finish an interrupted file-tag pass
+tuxtunes-cli genres rebuild --min-tracks 5
 ```
 
 Operates on the desktop app's database by default
@@ -303,7 +365,9 @@ The dual license above covers TuxTunes' own source. Distributed binaries additio
 link against **libmpv**, which is **LGPL-2.1-or-later** (GPL-2.0-or-later if built with
 its GPL-only components). TuxTunes links it dynamically against the system library, which
 satisfies the LGPL, but anyone redistributing a build inherits that obligation — ship the
-LGPL text and keep libmpv replaceable. Other dependencies carry their own terms; see
+LGPL text and keep libmpv replaceable. The Windows installer bundles a prebuilt
+`libmpv-2.dll` (shinchiro's build, which includes GPL components), so redistributing it
+carries GPL-2.0-or-later obligations for that DLL. Other dependencies carry their own terms; see
 `Cargo.lock` and `pnpm-lock.yaml`.
 
 ## Credits

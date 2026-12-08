@@ -81,17 +81,17 @@ pub(crate) fn build_where(filters: &TrackFilters) -> (String, Vec<FV>) {
         &filters.albums,
     );
 
-    if let Some(q) = filters.search.as_deref().map(str::trim) {
-        if !q.is_empty() {
-            let pattern = format!("%{}%", escape_like(q));
-            clauses.push(
-                "(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' \
+    if let Some(q) = filters.search.as_deref().map(str::trim)
+        && !q.is_empty()
+    {
+        let pattern = format!("%{}%", escape_like(q));
+        clauses.push(
+            "(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' \
                   OR album LIKE ? ESCAPE '\\' OR album_artist LIKE ? ESCAPE '\\')"
-                    .to_string(),
-            );
-            for _ in 0..4 {
-                params.push(FV::String(pattern.clone()));
-            }
+                .to_string(),
+        );
+        for _ in 0..4 {
+            params.push(FV::String(pattern.clone()));
         }
     }
 

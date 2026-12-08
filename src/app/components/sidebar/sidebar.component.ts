@@ -10,9 +10,11 @@ import {
 import { ContextMenuItem, ContextMenuService } from '../../services/context-menu.service';
 import { DeviceService } from '../../services/device.service';
 import { LibraryService, Playlist } from '../../services/library.service';
+import { PlaybackService } from '../../services/playback.service';
+import { ReleasesService } from '../../services/releases.service';
 import { SyncService } from '../../services/sync.service';
-import { LibraryView, UiService } from '../../services/ui.service';
-import { Device } from '../../models/device';
+import { LibraryView, UiService, filtersLibrary } from '../../services/ui.service';
+import { Device, deviceLocation } from '../../models/device';
 
 /** A playlist plus its (already-sorted) children, for the sidebar tree. */
 export interface PlaylistNode {
@@ -98,9 +100,18 @@ function isCycleMember(
 export class SidebarComponent implements OnInit {
   protected readonly ui = inject(UiService);
   protected readonly library = inject(LibraryService);
+  protected readonly playback = inject(PlaybackService);
   private readonly sync = inject(SyncService);
   private readonly ctx = inject(ContextMenuService);
   protected readonly deviceSvc = inject(DeviceService);
+  private readonly releases = inject(ReleasesService);
+
+  /** Feed releases the library does not hold yet. */
+  protected readonly newReleaseCount = computed(this.#computeNewReleaseCount.bind(this));
+
+  #computeNewReleaseCount(): number {
+    return this.releases.releases().filter((r) => !r.inLibrary).length;
+  }
 
   protected readonly devices = this.deviceSvc.devices;
 
@@ -120,6 +131,8 @@ export class SidebarComponent implements OnInit {
   ngOnInit(): void {
     void this.ui.guard(this.library.refreshPlaylists());
     void this.ui.guard(this.deviceSvc.refresh());
+    // A file read, not a network call; fills the row's count.
+    void this.releases.refresh().catch(() => null);
   }
 
   // ---------------------------------------------------------------- //
@@ -153,7 +166,7 @@ export class SidebarComponent implements OnInit {
   }
 
   protected deviceTitle(device: Device): string {
-    const where = device.mountPath ?? device.deviceKey;
+    const where = deviceLocation(device);
     return this.isAttached(device) ? `${device.name} — ${where}` : `${device.name} (not connected)`;
   }
 
@@ -247,23 +260,26 @@ export class SidebarComponent implements OnInit {
    * library view leaves the active playlist.
    */
   protected setView(view: LibraryView): void {
-    const hadPlaylist = this.library.activePlaylistId() !== null;
+    const hadPlaylist = this.library.hasActivePlaylist();
     this.library.activePlaylistId.set(null);
     if (view === 'genres') {
       this.ui.libraryView.set('tracks');
       this.ui.columnBrowserOpen.set(true);
     } else {
-      this.ui.libraryView.set(view);
+      this.ui.setLibraryView(view);
     }
     // The track list only fetches on mount; when it stays mounted we
-    // must reload it ourselves to drop the playlist's rows.
-    if (hadPlaylist && this.ui.libraryView() === 'tracks') {
+    // must reload it ourselves to drop the playlist's rows. Refresh
+    // eagerly on playlist → queue (or the releases feed) too, so a
+    // later hop back to a library view (where hadPlaylist is already
+    // false) lands on clean rows.
+    if (hadPlaylist && (this.ui.libraryView() === 'tracks' || !filtersLibrary(view))) {
       void this.ui.guard(this.library.refreshTracks());
     }
   }
 
   protected isActive(view: LibraryView): boolean {
-    if (this.library.activePlaylistId() !== null) return false;
+    if (this.library.hasActivePlaylist()) return false;
     if (view === 'genres') {
       return this.ui.libraryView() === 'tracks' && this.ui.columnBrowserOpen();
     }

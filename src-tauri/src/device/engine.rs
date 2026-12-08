@@ -16,7 +16,7 @@ use super::events::{
     DeviceComplete, DevicePhase, DeviceProgress, DeviceWarning, DeviceWarningKind,
 };
 use super::layout;
-use super::manifest::{self, Desired, SyncPlan, KIND_PLAYLIST, KIND_TRACK};
+use super::manifest::{self, Desired, KIND_PLAYLIST, KIND_TRACK, SyncPlan};
 use super::observer::DeviceObserver;
 use super::playlists::{self as m3u, PlaylistEntry};
 use super::transport::{DevicePath, DeviceTransport, TransportError};
@@ -29,8 +29,8 @@ use prax_sqlite::raw::SqliteRawEngine;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 /// Chunk size for streaming a track onto the device. Also the interval
@@ -136,6 +136,9 @@ pub enum EngineError {
     NoSpace { needed: u64, free: u64 },
     #[error("no transport for device kind '{0}' yet")]
     TransportUnavailable(String),
+    /// The device's backend exists but the device is not attached.
+    #[error("{0} is not connected")]
+    NotConnected(String),
     /// The user stopped the run. Everything already transferred is
     /// intact and recorded; `last_sync_at` is deliberately not stamped.
     #[error("sync cancelled")]
@@ -477,13 +480,13 @@ pub async fn run(
         );
     }
 
-    if let Some(info) = storage {
-        if plan.bytes_out > info.free_bytes {
-            return Err(EngineError::NoSpace {
-                needed: plan.bytes_out,
-                free: info.free_bytes,
-            });
-        }
+    if let Some(info) = storage
+        && plan.bytes_out > info.free_bytes
+    {
+        return Err(EngineError::NoSpace {
+            needed: plan.bytes_out,
+            free: info.free_bytes,
+        });
     }
 
     let planned = (plan.adds.len() + plan.replaces.len()) as u64;
@@ -566,12 +569,11 @@ async fn upload_phase(
         .await
         .map_err(db_err)?
     {
-        if row.kind == KIND_TRACK {
-            if let Some(track_id) = row.track_id {
-                if !doomed.contains(&track_id) {
-                    present.insert(track_id, row.device_path);
-                }
-            }
+        if row.kind == KIND_TRACK
+            && let Some(track_id) = row.track_id
+            && !doomed.contains(&track_id)
+        {
+            present.insert(track_id, row.device_path);
         }
     }
 
@@ -729,7 +731,7 @@ async fn upload_one_watched(
     loop {
         match tokio::time::timeout(COPY_STALL_TIMEOUT, &mut task).await {
             Ok(joined) => {
-                return joined.map_err(|e| TransportError::Other(anyhow::Error::from(e)))?
+                return joined.map_err(|e| TransportError::Other(anyhow::Error::from(e)))?;
             }
             Err(_) => {
                 let now = progress.load(Ordering::Relaxed);

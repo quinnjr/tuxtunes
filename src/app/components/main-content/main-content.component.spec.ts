@@ -43,6 +43,35 @@ describe('MainContentComponent', () => {
     expect(ui.libraryView()).toBe('albums');
   });
 
+  it('setMode("queue") closes the column browser and renders the queue view', () => {
+    const { fixture, cmp, ui } = setup();
+    ui.columnBrowserOpen.set(true);
+    cmp.setMode('queue');
+    expect(ui.libraryView()).toBe('queue');
+    expect(ui.columnBrowserOpen()).toBe(false);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('app-queue-view')).not.toBeNull();
+    expect(el.querySelector('app-track-list-view')).toBeNull();
+  });
+
+  it('the releases view closes the browser and disables the library search', () => {
+    const { fixture, cmp, ui } = setup();
+    ui.columnBrowserOpen.set(true);
+    cmp.setMode('releases');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(ui.columnBrowserOpen()).toBe(false);
+    expect(el.querySelector('app-new-releases-view')).not.toBeNull();
+    expect(el.querySelector<HTMLInputElement>('input[type="search"]')!.disabled).toBe(true);
+    cmp.toggleBrowser();
+    expect(ui.columnBrowserOpen()).toBe(false);
+
+    cmp.setMode('tracks');
+    fixture.detectChanges();
+    expect(el.querySelector<HTMLInputElement>('input[type="search"]')!.disabled).toBe(false);
+  });
+
   it('toggleBrowser flips columnBrowserOpen', () => {
     const { cmp, ui } = setup();
     expect(ui.columnBrowserOpen()).toBe(false);
@@ -50,6 +79,30 @@ describe('MainContentComponent', () => {
     expect(ui.columnBrowserOpen()).toBe(true);
     cmp.toggleBrowser();
     expect(ui.columnBrowserOpen()).toBe(false);
+  });
+
+  it('toggleBrowser is a no-op over the queue', () => {
+    const { cmp, ui } = setup();
+    cmp.setMode('queue');
+    cmp.toggleBrowser();
+    expect(ui.columnBrowserOpen()).toBe(false);
+  });
+
+  it('playlist → queue → tracks ends with a track refresh', () => {
+    const { cmp, library } = setup();
+    const refresh = vi.spyOn(library, 'refreshTracks').mockResolvedValue();
+    library.activePlaylistId.set(6);
+    cmp.setMode('queue');
+    expect(refresh).toHaveBeenCalledTimes(1);
+    cmp.setMode('tracks');
+    // Queue → tracks must not render the old playlist's rows; the
+    // eager refresh on playlist → queue already reloaded them.
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(ui_libraryView(cmp)).toBe('tracks');
+    function ui_libraryView(c: MainInternals): string {
+      void c;
+      return TestBed.inject(UiService).libraryView();
+    }
   });
 
   it('onSearchInput sets the search and debounces refreshTracks by 200ms', () => {
@@ -114,6 +167,19 @@ describe('MainContentComponent', () => {
         b.textContent?.trim(),
       );
       expect(labels).toEqual(['albums', 'songs']);
+    });
+
+    it('suppresses selection on the playlist header without blocking its search field', () => {
+      const { fixture, library } = setup();
+      const el = fixture.nativeElement as HTMLElement;
+      const header = el.querySelector('[data-testid="main-header"]');
+      expect(header).not.toBeNull();
+      expect(header?.classList.contains('mac-select-none')).toBe(false);
+
+      openPlaylist(library);
+      fixture.detectChanges();
+      expect(header?.classList.contains('mac-select-none')).toBe(true);
+      expect(header?.querySelector('input[type="search"]')).not.toBeNull();
     });
 
     it('shows the album picker by default and the flat list on "songs"', () => {
@@ -195,6 +261,26 @@ describe('MainContentComponent', () => {
       expect(library.activePlaylistId()).toBeNull();
       expect(el.querySelector('[data-testid="library-modes"]')).not.toBeNull();
       expect(el.querySelector('app-album-grid-view')).not.toBeNull();
+    });
+  });
+
+  describe('segmented control semantics', () => {
+    it('exposes the library switcher as a radio group with a checked option', () => {
+      const { fixture, cmp } = setup();
+      cmp.setMode('albums');
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      const group = el.querySelector('[data-testid="library-modes"]')!;
+      expect(group.getAttribute('role')).toBe('radiogroup');
+      expect(group.getAttribute('aria-label')).toBe('Library view');
+
+      const radios = [...group.querySelectorAll('[role="radio"]')];
+      expect(radios).toHaveLength(3);
+      const checked = radios.filter((r) => r.getAttribute('aria-checked') === 'true');
+      expect(checked).toHaveLength(1);
+      expect(checked[0].textContent?.trim()).toBe('albums');
+      // No stale aria-selected on role=radio.
+      expect(radios.every((r) => r.getAttribute('aria-selected') === null)).toBe(true);
     });
   });
 });

@@ -8,6 +8,10 @@ use crate::runtime::AppState;
 use prax_query::filter::FilterValue;
 use serde::Serialize;
 
+/// Bound on one album's artwork lookup (it reads tags and lists folders,
+/// possibly on a network share). Local lookups take milliseconds.
+const ARTWORK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub struct LibraryStats {
@@ -128,12 +132,19 @@ async fn resolve_artwork_for_album(
         .into_iter()
         .map(|t| std::path::PathBuf::from(t.file_path))
         .collect();
-    let found = tokio::task::spawn_blocking(move || {
+    // Bounded: the album grid fires one of these per album, and for an
+    // album on a hung network share each would otherwise park a
+    // blocking thread and never answer. A timeout shows the placeholder.
+    let lookup = tokio::task::spawn_blocking(move || {
         crate::library::artwork::resolve_for_files(&cache_dir, &paths)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
+    });
+    let Ok(joined) = tokio::time::timeout(ARTWORK_TIMEOUT, lookup).await else {
+        log::warn!("artwork lookup for {album_artist:?} / {album:?} timed out");
+        return Ok(None);
+    };
+    let found = joined
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     let Some(path) = found else {
         return Ok(None);
     };
@@ -605,10 +616,10 @@ async fn prune_cached_artwork(engine: &prax_sqlite::raw::SqliteRawEngine, artwor
     if path.parent().and_then(|p| p.file_name()) != Some(std::ffi::OsStr::new("artwork")) {
         return;
     }
-    if let Err(e) = std::fs::remove_file(path) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            log::warn!("could not remove the cached cover {artwork_path}: {e}");
-        }
+    if let Err(e) = std::fs::remove_file(path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        log::warn!("could not remove the cached cover {artwork_path}: {e}");
     }
 }
 
@@ -686,10 +697,8 @@ async fn track_label(state: &AppState, track_id: i64) -> String {
     }
 }
 
-/// Reveal the track's containing folder in the user's file manager
-/// via `xdg-open`. The crate is Linux-only (see CLAUDE.md / design doc
-/// non-goals), so xdg-open is the standard cross-DE entry point —
-/// `tauri-plugin-shell::Shell::open` is deprecated.
+/// Reveal the track's containing folder in the user's file manager;
+/// see [`super::open_external`].
 #[tauri::command]
 pub async fn show_in_files(state: tauri::State<'_, AppState>, track_id: i64) -> Result<(), String> {
     let row = tracks::get(&state.db.engine, track_id)
@@ -699,17 +708,7 @@ pub async fn show_in_files(state: tauri::State<'_, AppState>, track_id: i64) -> 
         .parent()
         .map(std::path::Path::to_path_buf)
         .ok_or_else(|| "no parent directory".to_string())?;
-    // Tests exercise this command against temp paths; popping a file
-    // manager window on the developer's desktop is never wanted there.
-    if std::env::var_os("TUXTUNES_NO_XDG_OPEN").is_some() {
-        log::info!("TUXTUNES_NO_XDG_OPEN set; not opening {}", parent.display());
-        return Ok(());
-    }
-    std::process::Command::new("xdg-open")
-        .arg(parent)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    super::open_external(parent.as_os_str())
 }
 
 #[tauri::command]

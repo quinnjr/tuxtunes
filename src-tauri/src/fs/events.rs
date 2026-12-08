@@ -142,6 +142,8 @@ pub struct VerifyComplete {
     pub missing: u64,
     pub mismatched: u64,
     pub relinked: u64,
+    /// Network-library tracks skipped because their share was offline.
+    pub offline: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]

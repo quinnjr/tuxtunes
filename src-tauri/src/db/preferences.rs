@@ -6,8 +6,8 @@
 
 use prax_query::filter::FilterValue;
 use prax_sqlite::raw::SqliteRawEngine;
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PreferencesError {
@@ -30,16 +30,20 @@ pub const KEY_AUDIO_DEVICE: &str = "audio_device";
 pub const KEY_AUDIO_EXCLUSIVE: &str = "audio_exclusive";
 pub const KEY_REPLAYGAIN_MODE: &str = "replaygain_mode";
 pub const KEY_CONVERT_PREFS: &str = "convert_prefs";
+pub const KEY_RELEASE_PREFS: &str = "release_prefs";
+/// `Vec<library::network::NetworkLibrary>`: folders on mounted network
+/// shares whose tracks play in place.
+pub const KEY_NETWORK_LIBRARIES: &str = "network_libraries";
 
 const DEFAULT_LIBRARY_ROOT_SUFFIX: &str = "Music/TuxTunes";
 pub const DEFAULT_ORGANIZE_SCHEME: &str =
     "{album_artist}/{album}/{disc:02}-{track:02} - {title}.{ext}";
 
-/// Default managed library root: `$HOME/Music/TuxTunes`. Falls back to
-/// `./Music/TuxTunes` when `$HOME` is unset (tests, unusual environments).
+/// Default managed library root: `~/Music/TuxTunes` (`$HOME` on Unix,
+/// the user profile on Windows). Falls back to `./Music/TuxTunes` when
+/// no home directory resolves (tests, unusual environments).
 pub fn default_library_root() -> std::path::PathBuf {
-    std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
+    dirs::home_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .join(DEFAULT_LIBRARY_ROOT_SUFFIX)
 }

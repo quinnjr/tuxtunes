@@ -221,10 +221,10 @@ pub(crate) fn expand_tokens(
             // (single-disc albums, missing year), also consume the
             // immediately-following separator char so `{disc:02}-{track}`
             // doesn't leave a dangling `-`.
-            if let Some(&next) = chars.peek() {
-                if matches!(next, '-' | '_' | ' ') {
-                    chars.next();
-                }
+            if let Some(&next) = chars.peek()
+                && matches!(next, '-' | '_' | ' ')
+            {
+                chars.next();
             }
         } else {
             out.push_str(&rendered);
@@ -316,8 +316,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            p.to_str().unwrap(),
-            "The Beatles/Abbey Road/03 - Something.flac"
+            p,
+            std::path::Path::new("The Beatles/Abbey Road/03 - Something.flac")
         );
     }
 
@@ -332,8 +332,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            p.to_str().unwrap(),
-            "The Beatles/Abbey Road/02-03 - Something.flac"
+            p,
+            std::path::Path::new("The Beatles/Abbey Road/02-03 - Something.flac")
         );
     }
 
@@ -342,7 +342,7 @@ mod tests {
         let mut tf = t("A/B");
         tf.album = Some("One/Two");
         let p = render("{album}/{title}.{ext}", &tf).unwrap();
-        assert_eq!(p.to_str().unwrap(), "One-Two/A-B.flac");
+        assert_eq!(p, std::path::Path::new("One-Two/A-B.flac"));
     }
 
     #[test]
@@ -350,7 +350,7 @@ mod tests {
         let mut tf = t("hello\u{7}world");
         tf.album_artist = Some("Artist\u{1f}ish");
         let p = render("{album_artist}/{title}.{ext}", &tf).unwrap();
-        assert_eq!(p.to_str().unwrap(), "Artistish/helloworld.flac");
+        assert_eq!(p, std::path::Path::new("Artistish/helloworld.flac"));
     }
 
     #[test]
@@ -358,7 +358,7 @@ mod tests {
         let mut tf = t("Song.  ");
         tf.album = Some("...Album. ");
         let p = render("{album}/{title}.{ext}", &tf).unwrap();
-        assert_eq!(p.to_str().unwrap(), "Album/Song.flac");
+        assert_eq!(p, std::path::Path::new("Album/Song.flac"));
     }
 
     #[test]
@@ -366,7 +366,7 @@ mod tests {
         let mut tf = t("X");
         tf.album_artist = None;
         let p = render("{album_artist}/{title}.{ext}", &tf).unwrap();
-        assert_eq!(p.to_str().unwrap(), "The Beatles/X.flac");
+        assert_eq!(p, std::path::Path::new("The Beatles/X.flac"));
     }
 
     #[test]
@@ -387,8 +387,8 @@ mod tests {
         };
         let p = render("{album_artist}/{album}/{title}.{ext}", &tf).unwrap();
         assert_eq!(
-            p.to_str().unwrap(),
-            "Unknown Artist/Unknown Album/Unknown Title.mp3"
+            p,
+            std::path::Path::new("Unknown Artist/Unknown Album/Unknown Title.mp3")
         );
     }
 
@@ -433,7 +433,7 @@ mod tests {
         tf.disc_count = Some(1);
         tf.disc_number = Some(1);
         let p = render("{album}/{title}.{ext}", &tf).unwrap();
-        assert_eq!(p.to_str().unwrap(), "Abbey Road/-Band Name-.flac");
+        assert_eq!(p, std::path::Path::new("Abbey Road/-Band Name-.flac"));
     }
 
     #[test]
@@ -442,7 +442,7 @@ mod tests {
         // '-' separator following it in the template should also vanish
         // so the path doesn't start with a dangling "-03".
         let p = render("{album}/{disc:02}-{track:02} - {title}.{ext}", &t("Song")).unwrap();
-        assert_eq!(p.to_str().unwrap(), "Abbey Road/03 - Song.flac");
+        assert_eq!(p, std::path::Path::new("Abbey Road/03 - Song.flac"));
     }
 
     #[test]
@@ -530,7 +530,10 @@ mod tests {
             &tf,
         )
         .unwrap();
-        assert_eq!(p.to_str().unwrap(), "AA/Abbey Road/02-03 - Something.flac");
+        assert_eq!(
+            p,
+            std::path::Path::new("AA/Abbey Road/02-03 - Something.flac")
+        );
     }
 
     #[test]

@@ -24,6 +24,9 @@ pub enum IngestError {
     #[error("path has no file name or stem: {0}")]
     NoFileName(String),
 
+    #[error("timed out reading {0}")]
+    Timeout(String),
+
     #[error("db error: {0}")]
     Db(#[source] anyhow::Error),
 }
@@ -43,6 +46,23 @@ struct ProbeResult {
     channels: Option<i64>,
     bit_rate: Option<i64>,
     size_bytes: i64,
+}
+
+/// The leading integer of a track/disc number string, or `None` when it
+/// does not start with a number.
+///
+/// Taggers commonly write these as "current/total" (`"2/3"`, `"1/1"`).
+/// Lofty 0.22.4's Vorbis reader (its `src/ogg/read.rs` special-cases
+/// `TRACKNUMBER` only) splits `TRACKNUMBER` into its current/total halves
+/// but leaves `DISCNUMBER=2/3` verbatim, and its `Accessor::disk()`
+/// rejects the whole string with `parse::<u32>()`. Reading the raw item
+/// and taking the part before the slash recovers the disc number for
+/// FLAC/OGG/Opus files too. Remove the raw-first read once lofty splits
+/// `DISCNUMBER` like it splits `TRACKNUMBER`.
+fn parse_number(raw: Option<&str>) -> Option<i64> {
+    let raw = raw?;
+    let head = raw.split_once('/').map_or(raw, |(head, _)| head);
+    head.trim().parse::<u32>().ok().map(i64::from)
 }
 
 fn probe_blocking(path: &Path) -> Result<ProbeResult, IngestError> {
@@ -75,8 +95,8 @@ fn probe_blocking(path: &Path) -> Result<ProbeResult, IngestError> {
         album_artist: primary_tag.and_then(|t| t.get_string(&ItemKey::AlbumArtist).and_then(text)),
         genre: primary_tag.and_then(|t| t.genre().and_then(|s| text(&s))),
         year: primary_tag.and_then(|t| t.year().map(|y| y as i64)),
-        track_number: primary_tag.and_then(|t| t.track().map(|n| n as i64)),
-        disc_number: primary_tag.and_then(|t| t.disk().map(|n| n as i64)),
+        track_number: primary_tag.and_then(|t| parse_number(t.get_string(&ItemKey::TrackNumber))),
+        disc_number: primary_tag.and_then(|t| parse_number(t.get_string(&ItemKey::DiscNumber))),
         duration_ms: props.duration().as_millis() as i64,
         sample_rate: props.sample_rate().map(|r| r as i64),
         bit_depth: props.bit_depth().map(|b| b as i64),
@@ -86,11 +106,36 @@ fn probe_blocking(path: &Path) -> Result<ProbeResult, IngestError> {
     })
 }
 
+/// Re-read only the track and disc numbers from `path`'s tags. Used by
+/// the [`crate::library::rescan`] pass to fill rows imported before the
+/// probe read these fields.
+pub(crate) fn probe_numbers(path: &Path) -> Result<(Option<i64>, Option<i64>), IngestError> {
+    let probed = probe_blocking(path)?;
+    Ok((probed.track_number, probed.disc_number))
+}
+
 pub async fn probe_and_add(engine: &SqliteRawEngine, path: &Path) -> Result<i64, IngestError> {
+    probe_and_add_within(engine, path, None).await
+}
+
+/// [`probe_and_add`] with the tag read bounded by `timeout`. Only the
+/// read is bounded, never the insert, so a timeout cannot leave a
+/// half-known row behind. A timed-out read leaves its blocking thread
+/// parked until the filesystem answers.
+async fn probe_and_add_within(
+    engine: &SqliteRawEngine,
+    path: &Path,
+    timeout: Option<std::time::Duration>,
+) -> Result<i64, IngestError> {
     let owned_path = path.to_path_buf();
-    let probed = tokio::task::spawn_blocking(move || probe_blocking(&owned_path))
-        .await
-        .map_err(|e| IngestError::Db(anyhow::Error::from(e)))??;
+    let read = tokio::task::spawn_blocking(move || probe_blocking(&owned_path));
+    let joined = match timeout {
+        Some(t) => tokio::time::timeout(t, read)
+            .await
+            .map_err(|_| IngestError::Timeout(path.display().to_string()))?,
+        None => read.await,
+    };
+    let probed = joined.map_err(|e| IngestError::Db(anyhow::Error::from(e)))??;
 
     let title = probed.title.clone().or_else(|| {
         path.file_stem()
@@ -305,6 +350,12 @@ pub async fn pending_copies(
     let root = crate::db::preferences::get_library_root(engine)
         .await
         .map_err(|e| IngestError::Db(anyhow::Error::from(e)))?;
+    // Network-library rows are in place by design, never pending. Checked
+    // first, so their paths are not canonicalized (a `stat` each, over
+    // the network, possibly against a hung share).
+    let network = crate::library::network::list(engine)
+        .await
+        .map_err(|e| IngestError::Db(anyhow::Error::from(e)))?;
     let prefix = format!("{}%", dir.display());
     let rows = engine
         .raw_sql_query(
@@ -320,6 +371,9 @@ pub async fn pending_copies(
             let json = row.into_json();
             let id = json.get("id").and_then(|v| v.as_i64())?;
             let file_path = json.get("file_path").and_then(|v| v.as_str())?;
+            if crate::library::network::find(&network, Path::new(file_path)).is_some() {
+                return None;
+            }
             (!crate::fs::path::is_under(&root, Path::new(file_path)))
                 .then(|| (id, std::path::PathBuf::from(file_path)))
         })
@@ -332,6 +386,33 @@ pub async fn add_folder(
     engine: &SqliteRawEngine,
     dir: &Path,
 ) -> Result<AddFolderSummary, IngestError> {
+    add_folder_with(engine, dir, &FolderScan::default(), |_, _| {}).await
+}
+
+/// How [`add_folder_with`] treats slow files.
+#[derive(Debug, Clone, Default)]
+pub struct FolderScan {
+    /// Bound on reading one file's tags. `None` waits as long as it
+    /// takes (local disks).
+    pub probe_timeout: Option<std::time::Duration>,
+    /// Stop the scan after this many timeouts in a row: the folder has
+    /// stopped answering, and waiting out every remaining file would
+    /// take forever. Ignored without `probe_timeout`.
+    pub max_consecutive_timeouts: u32,
+}
+
+/// Files between progress callbacks.
+const SCAN_PROGRESS_EVERY: u64 = 25;
+
+/// [`add_folder`] with per-file timeouts and progress. `on_progress`
+/// gets `(files looked at, files found)`, first once the folder has
+/// been walked, then every few files and at the end.
+pub async fn add_folder_with(
+    engine: &SqliteRawEngine,
+    dir: &Path,
+    scan: &FolderScan,
+    mut on_progress: impl FnMut(u64, u64),
+) -> Result<AddFolderSummary, IngestError> {
     let files = tokio::task::spawn_blocking({
         let d = dir.to_path_buf();
         move || collect_audio_files(&d)
@@ -341,21 +422,41 @@ pub async fn add_folder(
 
     let known = known_paths(engine, dir).await?;
 
+    let total = files.len() as u64;
+    on_progress(0, total);
     let mut summary = AddFolderSummary::default();
-    for path in files {
+    let mut timeouts_in_a_row = 0u32;
+    for (seen, path) in files.into_iter().enumerate() {
+        if seen > 0 && (seen as u64).is_multiple_of(SCAN_PROGRESS_EVERY) {
+            on_progress(seen as u64, total);
+        }
         let path_str = path.to_string_lossy().into_owned();
         if known.contains(&path_str) {
             summary.skipped += 1;
             continue;
         }
-        match probe_and_add(engine, &path).await {
+        match probe_and_add_within(engine, &path, scan.probe_timeout).await {
             Ok(id) => {
+                timeouts_in_a_row = 0;
                 summary.added += 1;
                 summary.added_tracks.push((id, path));
             }
             Err(IngestError::Probe { path, source }) => {
+                timeouts_in_a_row = 0;
                 log::warn!("add_folder: skipping {path}: {source}");
                 summary.failed.push(path);
+            }
+            Err(IngestError::Timeout(path)) => {
+                log::warn!("add_folder: timed out reading {path}");
+                summary.failed.push(path);
+                timeouts_in_a_row += 1;
+                if timeouts_in_a_row >= scan.max_consecutive_timeouts.max(1) {
+                    return Err(IngestError::Timeout(format!(
+                        "{} (the folder stopped responding after {} files were added)",
+                        dir.display(),
+                        summary.added
+                    )));
+                }
             }
             // A database error is not per-file — the next insert would
             // almost certainly hit it too. Stop the walk, but return
@@ -370,6 +471,7 @@ pub async fn add_folder(
             }
         }
     }
+    on_progress(total, total);
     Ok(summary)
 }
 
@@ -377,6 +479,7 @@ pub async fn add_folder(
 mod tests {
     use super::*;
     use crate::db::Db;
+    use crate::library::test_support::{write_minimal_flac, write_taggable_wav};
 
     /// Build a tiny synthetic WAV that lofty will happily parse.
     fn write_minimal_wav(path: &Path) {
@@ -416,17 +519,40 @@ mod tests {
         assert_eq!(row.file_path, wav.display().to_string());
     }
 
-    /// Like `write_minimal_wav` but with an even-length data chunk: RIFF
-    /// requires odd chunks to be padded, and `write_minimal_wav`'s
-    /// one-byte chunk has no pad, so a tag appended after it is not
-    /// found on re-read. Fine for the untagged tests above; not here.
-    fn write_taggable_wav(path: &Path) {
-        let bytes: &[u8] = &[
-            b'R', b'I', b'F', b'F', 0x26, 0, 0, 0, b'W', b'A', b'V', b'E', b'f', b'm', b't', b' ',
-            0x10, 0, 0, 0, 0x01, 0, 0x01, 0, 0x40, 0x1f, 0, 0, 0x40, 0x1f, 0, 0, 0x01, 0, 0x08, 0,
-            b'd', b'a', b't', b'a', 0x02, 0, 0, 0, 0x80, 0x80,
-        ];
-        std::fs::write(path, bytes).unwrap();
+    #[test]
+    fn parse_number_reads_the_leading_integer() {
+        assert_eq!(parse_number(Some("2/3")), Some(2));
+        assert_eq!(parse_number(Some("1/1")), Some(1));
+        assert_eq!(parse_number(Some("5")), Some(5));
+        assert_eq!(parse_number(Some(" 7 ")), Some(7));
+        // A vinyl-style number is not an integer; leave it unset rather
+        // than inventing one.
+        assert_eq!(parse_number(Some("A1")), None);
+        assert_eq!(parse_number(Some("")), None);
+        assert_eq!(parse_number(None), None);
+    }
+
+    /// The regression this change exists for, through the real probe path.
+    /// The fixture's `DISCNUMBER=2/3` is left verbatim by lofty's Vorbis
+    /// reader, so the old `Accessor::disk()` stored `NULL`; the raw-item
+    /// read recovers the `2`.
+    #[tokio::test]
+    async fn probe_and_add_reads_a_vorbis_pair_form_disc_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let flac = dir.path().join("pair.flac");
+        write_minimal_flac(
+            &flac,
+            &["TITLE=Minimal", "TRACKNUMBER=5/12", "DISCNUMBER=2/3"],
+        );
+
+        let tmp_db = tempfile::NamedTempFile::new().unwrap();
+        let db = Db::open(tmp_db.path()).await.unwrap();
+        let id = probe_and_add(&db.engine, &flac).await.unwrap();
+        let row = crate::db::tracks::get(&db.engine, id).await.unwrap();
+
+        assert_eq!(row.title, "Minimal");
+        assert_eq!(row.track_number, Some(5));
+        assert_eq!(row.disc_number, Some(2));
     }
 
     #[tokio::test]

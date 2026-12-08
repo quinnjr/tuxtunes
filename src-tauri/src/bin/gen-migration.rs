@@ -51,15 +51,16 @@ fn main() -> ExitCode {
     let schema_path = PathBuf::from(args[0]);
     let out_dir = PathBuf::from(args[1]);
 
-    if let Some(migrations_dir) = out_dir.parent() {
-        if let Ok(entries) = std::fs::read_dir(migrations_dir) {
-            let existing_other_migrations = entries
-                .filter_map(|e| e.ok())
-                .filter(|e| e.path().is_dir() && e.path() != out_dir)
-                .count();
-            if existing_other_migrations > 0 && !allow_existing {
-                eprintln!(
-                    "error: {} already contains {} other migration directory(ies).\n\n\
+    if let Some(migrations_dir) = out_dir.parent()
+        && let Ok(entries) = std::fs::read_dir(migrations_dir)
+    {
+        let existing_other_migrations = entries
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir() && e.path() != out_dir)
+            .count();
+        if existing_other_migrations > 0 && !allow_existing {
+            eprintln!(
+                "error: {} already contains {} other migration directory(ies).\n\n\
                      gen-migration always diffs the target schema against an EMPTY baseline,\n\
                      so its output is a full-schema dump, not an incremental migration. Its\n\
                      output is UNSAFE to replay against a database that has already applied\n\
@@ -69,11 +70,10 @@ fn main() -> ExitCode {
                      prax/migrations/0002_composite_sync_indexes/migration.sql's header comment\n\
                      for a worked example). Re-run with --allow-existing to acknowledge this\n\
                      and generate anyway.",
-                    migrations_dir.display(),
-                    existing_other_migrations
-                );
-                return ExitCode::FAILURE;
-            }
+                migrations_dir.display(),
+                existing_other_migrations
+            );
+            return ExitCode::FAILURE;
         }
     }
 

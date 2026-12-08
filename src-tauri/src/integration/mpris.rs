@@ -302,10 +302,10 @@ pub fn build_metadata(state: &MprisState) -> HashMap<String, zbus::zvariant::Own
     };
 
     let trackid_path = format!("/org/tuxtunes/track/{}", track.id);
-    if let Ok(p) = ObjectPath::try_from(trackid_path) {
-        if let Ok(v) = Value::from(p).try_to_owned() {
-            map.insert("mpris:trackid".into(), v);
-        }
+    if let Ok(p) = ObjectPath::try_from(trackid_path)
+        && let Ok(v) = Value::from(p).try_to_owned()
+    {
+        map.insert("mpris:trackid".into(), v);
     }
 
     let length_us = track.duration_ms.saturating_mul(1000);
@@ -316,15 +316,15 @@ pub fn build_metadata(state: &MprisState) -> HashMap<String, zbus::zvariant::Own
     if let Ok(v) = Value::from(track.title.as_str()).try_to_owned() {
         map.insert("xesam:title".into(), v);
     }
-    if let Some(artist) = &track.artist {
-        if let Ok(v) = Value::from(vec![artist.as_str()]).try_to_owned() {
-            map.insert("xesam:artist".into(), v);
-        }
+    if let Some(artist) = &track.artist
+        && let Ok(v) = Value::from(vec![artist.as_str()]).try_to_owned()
+    {
+        map.insert("xesam:artist".into(), v);
     }
-    if let Some(album) = &track.album {
-        if let Ok(v) = Value::from(album.as_str()).try_to_owned() {
-            map.insert("xesam:album".into(), v);
-        }
+    if let Some(album) = &track.album
+        && let Ok(v) = Value::from(album.as_str()).try_to_owned()
+    {
+        map.insert("xesam:album".into(), v);
     }
 
     // Album art URL — file:// URI for the on-disk cover next to the

@@ -112,6 +112,24 @@ fn tray_dispatch_icon_handles_left_and_other_buttons() {
 }
 
 #[test]
+fn tray_icon_asset_decodes_to_expected_size() {
+    // The tray builder gets an explicit icon (Tauri supplies no
+    // default — without it the tray shows a blank slot). Pin the
+    // asset so a deleted/renamed/corrupt icon fails here, not in
+    // the user's system tray.
+    let icon = integration::tray::load_tray_icon().expect("tray icon must decode");
+    assert_eq!((icon.width(), icon.height()), (32, 32));
+    assert_eq!(icon.rgba().len(), 32 * 32 * 4);
+}
+
+#[test]
+fn tray_icon_corrupt_bytes_return_err() {
+    assert!(integration::tray::load_tray_icon_from(&[0, 1, 2, 3]).is_err());
+    let icon = integration::tray::load_tray_icon().expect("tray icon must decode");
+    assert!(integration::tray::load_tray_icon_from(&icon.rgba()[..64]).is_err());
+}
+
+#[test]
 fn notify_show_track_handles_full_metadata() {
     // Best-effort: notification daemon may not exist in CI. We don't
     // assert on success; the function returns Result<(), _>.
@@ -195,8 +213,8 @@ async fn mpris_player_methods_route_through_emit_closure() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn mpris_media_player2_raise_and_quit_invoke_closures() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc as Arc2;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     let raise_count = Arc2::new(AtomicUsize::new(0));
     let quit_count = Arc2::new(AtomicUsize::new(0));
@@ -270,7 +288,7 @@ fn mpris_playback_status_dbus_str_is_spec_correct() {
 
 #[test]
 fn mpris_playback_status_from_frontend_string() {
-    use integration::mpris::{playback_status_from_str, PlaybackStatus};
+    use integration::mpris::{PlaybackStatus, playback_status_from_str};
     assert_eq!(playback_status_from_str("playing"), PlaybackStatus::Playing);
     assert_eq!(playback_status_from_str("paused"), PlaybackStatus::Paused);
     assert_eq!(playback_status_from_str("stopped"), PlaybackStatus::Stopped);

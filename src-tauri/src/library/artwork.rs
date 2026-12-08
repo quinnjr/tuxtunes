@@ -310,9 +310,11 @@ mod tests {
         assert_eq!(std::fs::read(hit).unwrap(), JPG);
 
         // Only a bare file: nothing.
-        assert!(resolve_for_files(&cache, std::slice::from_ref(&bare))
-            .unwrap()
-            .is_none());
+        assert!(
+            resolve_for_files(&cache, std::slice::from_ref(&bare))
+                .unwrap()
+                .is_none()
+        );
 
         // Sidecar next to the bare file gets copied into the cache.
         std::fs::write(dir.path().join("cover.png"), PNG).unwrap();
@@ -323,6 +325,7 @@ mod tests {
         assert_eq!(std::fs::read(side).unwrap(), PNG);
     }
 
+    #[cfg(unix)]
     #[test]
     fn resolve_for_files_skips_unreadable_sidecar_and_falls_through() {
         use std::os::unix::fs::PermissionsExt;

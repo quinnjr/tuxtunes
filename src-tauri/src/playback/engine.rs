@@ -11,7 +11,7 @@
 //! This keeps the mpv handle confined to one thread and decouples the
 //! async command handlers from the blocking event loop.
 
-use crate::playback::config::{build_properties, MpvProperty, PlaybackPrefs, TrackAudioFormat};
+use crate::playback::config::{MpvProperty, PlaybackPrefs, TrackAudioFormat, build_properties};
 use crate::playback::events::{self, PlaybackState, PositionUpdate, StateChanged, TrackChanged};
 use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
@@ -135,10 +135,10 @@ impl PlaybackEngine {
                     }
                 };
 
-                if let Ok(list) = super::device::enumerate(&mpv) {
-                    if let Ok(mut guard) = devices_shared.lock() {
-                        *guard = list;
-                    }
+                if let Ok(list) = super::device::enumerate(&mpv)
+                    && let Ok(mut guard) = devices_shared.lock()
+                {
+                    *guard = list;
                 }
 
                 let _ = mpv.observe_property("time-pos", Format::Double, 1);
@@ -254,6 +254,17 @@ fn init_mpv(initial_volume: Option<u8>) -> Result<Mpv, libmpv2::Error> {
             ("keep-open", "no"),
             // Stay alive between files instead of terminating the core.
             ("idle", "yes"),
+            // Read ahead into memory. mpv's default (`cache=auto`) only
+            // caches what it recognizes as a network stream, and a
+            // track on a mounted NAS share looks like a local file, so
+            // without this a Wi-Fi hiccup or a NAS spinning a disk up
+            // stalls playback mid-song. 64 MiB holds most whole tracks,
+            // lossless included, so the share only has to keep up with
+            // the read-ahead, not with real time. For local files this
+            // costs some RAM and nothing else.
+            ("cache", "yes"),
+            ("demuxer-max-bytes", "64MiB"),
+            ("demuxer-max-back-bytes", "16MiB"),
         ] {
             if let Err(e) = init.set_property(name, value) {
                 log::warn!("mpv init: skipping {name}={value}: {e}");
@@ -262,10 +273,10 @@ fn init_mpv(initial_volume: Option<u8>) -> Result<Mpv, libmpv2::Error> {
         if let Err(e) = init.set_property("volume-max", 100_i64) {
             log::warn!("mpv init: skipping volume-max=100: {e}");
         }
-        if let Some(v) = initial_volume {
-            if let Err(e) = init.set_property("volume", i64::from(v.min(100))) {
-                log::warn!("mpv init: skipping initial volume={v}: {e}");
-            }
+        if let Some(v) = initial_volume
+            && let Err(e) = init.set_property("volume", i64::from(v.min(100)))
+        {
+            log::warn!("mpv init: skipping initial volume={v}: {e}");
         }
         Ok(())
     })
@@ -449,10 +460,10 @@ fn handle_command<R: Runtime>(
         }
         EngineCommand::ApplyDevice { prefs } => {
             let device_id = prefs.selected_device_id.clone();
-            if let Some(dev) = &device_id {
-                if mpv.set_property("audio-device", dev.as_str()).is_ok() {
-                    state.applied_props.insert("audio-device", dev.clone());
-                }
+            if let Some(dev) = &device_id
+                && mpv.set_property("audio-device", dev.as_str()).is_ok()
+            {
+                state.applied_props.insert("audio-device", dev.clone());
             }
             let _ = mpv.set_property(
                 "audio-exclusive",
@@ -577,35 +588,33 @@ fn finish_current_track<R: Runtime>(
     // Gapless: mpv rolls straight into the pre-queued file, so report
     // the switch instead of a stop. The FileLoaded that follows emits
     // Playing as usual.
-    if natural_eof {
-        if let (Some(old), Some((next_id, _))) = (prev, state.prefetched.take()) {
-            let _ = track_tx.send(PlaybackTracking::TrackEnded {
+    if natural_eof && let (Some(old), Some((next_id, _))) = (prev, state.prefetched.take()) {
+        let _ = track_tx.send(PlaybackTracking::TrackEnded {
+            track_id: old,
+            position_ms: state.last_position_ms,
+            duration_ms: state.last_duration_ms,
+        });
+        let _ = app.emit(
+            events::TRACK_ENDED,
+            events::TrackEnded {
                 track_id: old,
-                position_ms: state.last_position_ms,
-                duration_ms: state.last_duration_ms,
-            });
-            let _ = app.emit(
-                events::TRACK_ENDED,
-                events::TrackEnded {
-                    track_id: old,
-                    next_track_id: Some(next_id),
-                },
-            );
-            state.current_track = Some(next_id);
-            state.loading = true;
-            state.last_position_ms = 0;
-            state.last_duration_ms = 0;
-            state.last_emitted_position_ms = 0;
-            let _ = app.emit(
-                events::TRACK_CHANGED,
-                TrackChanged {
-                    track_id: Some(next_id),
-                    prev_track_id: Some(old),
-                },
-            );
-            state.emit_state(app, PlaybackState::Loading);
-            return;
-        }
+                next_track_id: Some(next_id),
+            },
+        );
+        state.current_track = Some(next_id);
+        state.loading = true;
+        state.last_position_ms = 0;
+        state.last_duration_ms = 0;
+        state.last_emitted_position_ms = 0;
+        let _ = app.emit(
+            events::TRACK_CHANGED,
+            TrackChanged {
+                track_id: Some(next_id),
+                prev_track_id: Some(old),
+            },
+        );
+        state.emit_state(app, PlaybackState::Loading);
+        return;
     }
     state.prefetched = None;
     if let Some(id) = prev {

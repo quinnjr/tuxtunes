@@ -2,6 +2,7 @@ pub mod commands;
 pub mod db;
 pub mod device;
 pub mod fs;
+pub mod gui_args;
 pub mod integration;
 pub mod library;
 pub mod playback;
@@ -53,6 +54,11 @@ pub fn run() {
             commands::library::pick_and_add_track,
             commands::library::pick_and_add_folder,
             commands::library::verify_library,
+            commands::network::list_network_libraries,
+            commands::network::add_network_library,
+            commands::network::rescan_network_library,
+            commands::network::remove_network_library,
+            commands::network::network_library_roots,
             commands::library::update_track_metadata,
             commands::library::write_tags_to_files,
             commands::library::remove_track,
@@ -115,6 +121,11 @@ pub fn run() {
             commands::preferences::consolidate_library,
             commands::preferences::reclaimable_originals,
             commands::preferences::reclaim_originals,
+            commands::releases::get_new_releases,
+            commands::releases::check_new_releases,
+            commands::releases::get_release_prefs,
+            commands::releases::set_release_prefs,
+            commands::releases::open_release_link,
         ])
         .setup(move |app| {
             let dir = data_dir(app);
@@ -160,12 +171,11 @@ pub fn run() {
                         match crate::db::watch::changed_since(&conn, last).await {
                             Ok((v, changed)) => {
                                 last = v;
-                                if changed {
-                                    if let Err(e) =
+                                if changed
+                                    && let Err(e) =
                                         app_for_watch.emit(fs::events::LIBRARY_CHANGED, ())
-                                    {
-                                        log::warn!("db watch: emit failed: {e}");
-                                    }
+                                {
+                                    log::warn!("db watch: emit failed: {e}");
                                 }
                             }
                             Err(e) => {
@@ -173,6 +183,24 @@ pub fn run() {
                                 return;
                             }
                         }
+                    }
+                });
+            }
+
+            // Keep the new-releases feed fresh once the user has opted
+            // in by checking once (see `ReleaseFeedService::is_stale`).
+            // Waits a minute first so startup is not competing with it.
+            {
+                let releases = Arc::clone(&state_ref.releases);
+                let engine = Arc::clone(&state_ref.db.engine);
+                let app_for_releases = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    loop {
+                        if releases.is_stale().await {
+                            releases.start(app_for_releases.clone(), Arc::clone(&engine), false);
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(60 * 60)).await;
                     }
                 });
             }
@@ -224,28 +252,26 @@ pub fn run() {
                                 .get_webview_window("main")
                                 .and_then(|w| w.is_focused().ok())
                                 .unwrap_or(false);
-                            if !focused {
-                                if let Err(e) = integration::notify::show_track(row) {
-                                    log::warn!("notification failed: {e}");
-                                }
+                            if !focused && let Err(e) = integration::notify::show_track(row) {
+                                log::warn!("notification failed: {e}");
                             }
                         }
 
                         // MPRIS metadata update — track row goes into
                         // shared state and PropertiesChanged signals
                         // notify external consumers (gnome-shell etc.).
-                        if let Some(handle) = app.try_state::<integration::MprisHandle>() {
-                            if let Some(m) = &handle.mpris {
-                                let row_clone = row.clone();
-                                if let Err(e) =
-                                    integration::mpris::update_state(&m.conn, &m.state, |s| {
-                                        s.track = row_clone;
-                                        s.position_us = 0;
-                                    })
-                                    .await
-                                {
-                                    log::warn!("mpris track update failed: {e}");
-                                }
+                        if let Some(handle) = app.try_state::<integration::MprisHandle>()
+                            && let Some(m) = &handle.mpris
+                        {
+                            let row_clone = row.clone();
+                            if let Err(e) =
+                                integration::mpris::update_state(&m.conn, &m.state, |s| {
+                                    s.track = row_clone;
+                                    s.position_us = 0;
+                                })
+                                .await
+                            {
+                                log::warn!("mpris track update failed: {e}");
                             }
                         }
                     });
@@ -353,8 +379,8 @@ pub fn run() {
                         self, KEY_AUDIO_DEVICE, KEY_AUDIO_EXCLUSIVE, KEY_REPLAYGAIN_MODE,
                         KEY_VOLUME,
                     };
-                    use crate::playback::config::{PlaybackPrefs, ReplayGainMode};
                     use crate::playback::EngineCommand;
+                    use crate::playback::config::{PlaybackPrefs, ReplayGainMode};
                     let device_id = preferences::get::<String>(&db.engine, KEY_AUDIO_DEVICE)
                         .await
                         .ok()
@@ -395,8 +421,8 @@ pub fn run() {
                 let db = std::sync::Arc::clone(&state_ref.db);
                 runtime.spawn(async move {
                     use crate::db::{preferences, tracks};
-                    use crate::playback::stats::{decide, CountDecision};
                     use crate::playback::PlaybackTracking;
+                    use crate::playback::stats::{CountDecision, decide};
 
                     while let Some(event) = rx.recv().await {
                         match event {

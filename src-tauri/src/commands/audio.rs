@@ -3,9 +3,9 @@
 use crate::db::preferences::{
     self, KEY_AUDIO_DEVICE, KEY_AUDIO_EXCLUSIVE, KEY_REPLAYGAIN_MODE, KEY_VOLUME,
 };
+use crate::playback::EngineCommand;
 use crate::playback::config::{PlaybackPrefs, ReplayGainMode};
 use crate::playback::device::AudioDevice;
-use crate::playback::EngineCommand;
 use crate::runtime::AppState;
 
 /// Read the persisted audio prefs into a [`PlaybackPrefs`], falling back

@@ -1,7 +1,7 @@
 //! Single-task sync worker. Reads `SyncCommand`s from an unbounded
 //! channel, runs one reconcile at a time.
 
-use crate::db::{sync_sources, Db};
+use crate::db::{Db, sync_sources};
 use crate::fs::coordinator::FsCoordinator;
 use crate::sync::events::{
     SyncComplete, SyncFailed, SyncPhase, SyncProgress, SyncWarning, WarningKind,

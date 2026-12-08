@@ -9,8 +9,8 @@ use super::engine::{self, EngineError, SharedTransport};
 use super::events::{DeviceComplete, DeviceFailed, DeviceLogLine, DevicePhase, DeviceProgress};
 use super::observer::{DeviceObserver, TauriObserver};
 use super::transport::fs::FsTransport;
-use crate::db::devices::{self, DeviceRow};
 use crate::db::Db;
+use crate::db::devices::{self, DeviceRow};
 use crate::sync::import_log::{ImportLog, LogLevel, LogSink};
 use crate::sync::log_tailer::LogTailer;
 use std::collections::{HashMap, HashSet};
@@ -120,9 +120,13 @@ fn flag_for(cancels: &CancelFlags, device_id: i64) -> Arc<AtomicBool> {
 
 /// Build the transport for a device row.
 ///
-/// The MTP and WPD backends land in later phases; until then, asking
-/// for one is a clean, explicit failure rather than a silent no-op.
-fn transport_for(device: &DeviceRow) -> Result<SharedTransport, EngineError> {
+/// WPD (native MTP on Windows) is only compiled on Windows, and libmtp
+/// has not landed; asking for a missing backend is a clean, explicit
+/// failure rather than a silent no-op.
+///
+/// Blocking: opening a device can stall on wedged hardware, so callers
+/// run this on the blocking pool.
+pub(crate) fn transport_for(device: &DeviceRow) -> Result<SharedTransport, EngineError> {
     match device.kind.as_str() {
         "filesystem" => {
             let mount = device.mount_path.as_deref().unwrap_or_default();
@@ -132,6 +136,17 @@ fn transport_for(device: &DeviceRow) -> Result<SharedTransport, EngineError> {
                 ));
             }
             Ok(Arc::new(FsTransport::new(PathBuf::from(mount))))
+        }
+        #[cfg(windows)]
+        crate::device::transport::wpd::KIND => {
+            use crate::device::transport::{TransportError, wpd::WpdTransport};
+            match WpdTransport::open(&device.device_key) {
+                Ok(t) => Ok(Arc::new(t)),
+                Err(TransportError::Disconnected) => {
+                    Err(EngineError::NotConnected(device.name.clone()))
+                }
+                Err(e) => Err(EngineError::Transport(e)),
+            }
         }
         other => Err(EngineError::TransportUnavailable(other.to_string())),
     }
@@ -281,14 +296,39 @@ mod tests {
     }
 
     #[test]
-    fn mtp_and_wpd_are_not_available_yet() {
-        for kind in ["mtp", "wpd"] {
-            let err = transport_error(&row(kind, None));
-            assert!(
-                matches!(err, EngineError::TransportUnavailable(ref k) if k == kind),
-                "{err:?}"
-            );
+    fn mtp_is_not_available_yet() {
+        let err = transport_error(&row("mtp", None));
+        assert!(
+            matches!(err, EngineError::TransportUnavailable(ref k) if k == "mtp"),
+            "{err:?}"
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn wpd_is_windows_only() {
+        let err = transport_error(&row("wpd", None));
+        assert!(
+            matches!(err, EngineError::TransportUnavailable(ref k) if k == "wpd"),
+            "{err:?}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_wpd_device_that_is_not_attached_is_not_connected() {
+        use crate::device::transport::wpd::Locator;
+        let mut device = row("wpd", None);
+        device.device_key = Locator {
+            device: "no-such-serial-tuxtunes-test".into(),
+            storage: "no-such-storage".into(),
         }
+        .key();
+        let err = transport_error(&device);
+        assert!(
+            matches!(err, EngineError::NotConnected(ref n) if n == "D"),
+            "{err:?}"
+        );
     }
 
     #[tokio::test]

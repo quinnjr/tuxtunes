@@ -1,22 +1,22 @@
 import type { CdkDragDrop } from '@angular/cdk/drag-drop';
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LibraryService } from '../../services/library.service';
 import { PlaybackService, type TrackRow } from '../../services/playback.service';
 import { UiService } from '../../services/ui.service';
-import { appProviders, tauriStub } from '../../test-helpers';
+import { appProviders, installTauriBridge, removeTauriBridge, tauriStub } from '../../test-helpers';
 import { NowPlayingPanelComponent } from './now-playing-panel.component';
 
-vi.mock('@tauri-apps/api/core', () => ({
-  convertFileSrc: (p: string) => `asset://${p}`,
-  invoke: vi.fn(async () => undefined),
-}));
+beforeEach(() => installTauriBridge());
+afterEach(removeTauriBridge);
 
 interface NowPlayingInternals {
   currentTrack: { (): TrackRow | null };
   onKeydown(e: KeyboardEvent): void;
   close(): void;
   coverUrl(t: TrackRow | null): string | null;
+  onCoverError(): void;
+  coverFailed: { (): boolean };
   formatTime(ms: number): string;
   drop(event: CdkDragDrop<TrackRow[]>): void;
   playFromQueue(index: number): Promise<void>;
@@ -97,6 +97,21 @@ describe('NowPlayingPanelComponent', () => {
     expect(ui.nowPlayingOpen()).toBe(false);
   });
 
+  it('clears the cover-failed flag when the track changes', () => {
+    const { fixture, cmp, library, playback } = setup();
+    library.tracks.set([TRACK(1, { artworkPath: '/a.jpg' }), TRACK(2, { artworkPath: '/b.jpg' })]);
+    playback.currentTrackId.set(1);
+    fixture.detectChanges();
+
+    cmp.onCoverError();
+    expect(cmp.coverFailed()).toBe(true);
+
+    // Switching tracks must give the new cover a chance to render.
+    playback.currentTrackId.set(2);
+    fixture.detectChanges();
+    expect(cmp.coverFailed()).toBe(false);
+  });
+
   it('Q toggles the panel; modifier keys are ignored', () => {
     const { cmp, ui } = setup();
     cmp.onKeydown({
@@ -175,5 +190,16 @@ describe('NowPlayingPanelComponent', () => {
     expect(adv).toHaveBeenCalled();
     expect(rem).toHaveBeenCalledWith(2);
     expect(clr).toHaveBeenCalled();
+  });
+
+  it('suppresses text selection on the up-next queue', () => {
+    const { fixture, playback, ui } = setup();
+    ui.nowPlayingOpen.set(true);
+    playback.queue.set([TRACK(1), TRACK(2)]);
+    fixture.detectChanges();
+    const list = (fixture.nativeElement as HTMLElement).querySelector('ul.mac-select-none');
+    expect(list).not.toBeNull();
+    expect(list?.textContent).toContain('T1');
+    expect(list?.textContent).toContain('T2');
   });
 });

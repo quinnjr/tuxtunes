@@ -297,6 +297,57 @@ pub async fn update_metadata(
     Ok(())
 }
 
+/// Write canonical genres onto many tracks in one transaction per
+/// 1,000 rows and lock each changed row's genre against the sync
+/// reconciler (`genre_locked`, not `user_edited`, so the source keeps
+/// correcting every other descriptive field). Rows already holding the
+/// exact genre are left untouched. Returns the number of rows changed.
+pub async fn set_genres_locked(
+    engine: &SqliteRawEngine,
+    changes: &[(i64, &str)],
+) -> Result<u64, TracksError> {
+    if changes.is_empty() {
+        return Ok(0);
+    }
+    let q = |e: anyhow::Error| TracksError::Query(e);
+    let conn = engine.pool().get().await.map_err(|e| q(e.into()))?;
+    let before = total_changes(&conn).await?;
+    for chunk in changes.chunks(1000) {
+        let mut sql = String::with_capacity(chunk.len() * 96 + 64);
+        sql.push_str("BEGIN IMMEDIATE;\n");
+        for (id, genre) in chunk {
+            // Inlined because `execute_batch` takes no params; doubling
+            // single quotes is the only escape a SQLite literal needs.
+            let lit = genre.replace('\'', "''");
+            sql.push_str(&format!(
+                "UPDATE tracks SET genre = '{lit}', genre_locked = 1, \
+                 date_modified = CURRENT_TIMESTAMP \
+                 WHERE id = {id} AND COALESCE(genre, '') <> '{lit}';\n"
+            ));
+        }
+        sql.push_str("COMMIT;");
+        conn.execute_batch(&sql).await.map_err(|e| q(e.into()))?;
+    }
+    let after = total_changes(&conn).await?;
+    Ok(after.saturating_sub(before))
+}
+
+/// `sqlite3_total_changes()` on this connection: every row changed by
+/// every statement it ever ran, so a before/after difference counts
+/// exactly the rows a batch touched.
+async fn total_changes(conn: &prax_sqlite::SqliteConnection) -> Result<u64, TracksError> {
+    let rows = conn
+        .query("SELECT total_changes() AS n")
+        .await
+        .map_err(|e| TracksError::Query(anyhow::Error::from(e)))?;
+    Ok(rows
+        .first()
+        .and_then(|r| r.as_object())
+        .and_then(|o| o.get("n"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0))
+}
+
 /// Local-side view of a track used for conflict resolution: row id +
 /// every user-state field needed by `sync::conflict::resolve_*`.
 #[derive(Debug, Clone, Deserialize)]
@@ -468,7 +519,7 @@ pub async fn update_descriptive_fields(
         album = CASE WHEN user_edited = 1 THEN album ELSE ? END, \
         album_artist = CASE WHEN user_edited = 1 THEN album_artist ELSE ? END, \
         composer = ?, \
-        genre = CASE WHEN user_edited = 1 THEN genre ELSE ? END, \
+        genre = CASE WHEN user_edited = 1 OR genre_locked = 1 THEN genre ELSE ? END, \
         kind = ?, duration_ms = ?, size_bytes = ?, bit_rate = ?, \
         sample_rate = ?, \
         track_number = CASE WHEN user_edited = 1 THEN track_number ELSE ? END, \
@@ -659,6 +710,49 @@ pub async fn mark_missing_source(
         .map_err(|e| TracksError::Query(anyhow::Error::from(e)))
 }
 
+/// Record that a track's file was found where the row says. Clears a
+/// `missing_source` flag (a network share that came back, or a track
+/// flagged before its library was registered); a `failed` import stays
+/// failed. Bumps `verified_at`.
+pub async fn mark_present(engine: &SqliteRawEngine, local_id: i64) -> Result<(), TracksError> {
+    use prax_query::filter::FilterValue as FV;
+    let sql = "UPDATE tracks SET import_status = CASE import_status \
+               WHEN 'missing_source' THEN 'ok' ELSE import_status END, \
+               verified_at = CURRENT_TIMESTAMP WHERE id = ?";
+    engine
+        .raw_sql_execute(sql, &[FV::Int(local_id)])
+        .await
+        .map(|_| ())
+        .map_err(|e| TracksError::Query(anyhow::Error::from(e)))
+}
+
+/// Number of tracks whose `file_path` lies under `root` (the folder
+/// itself excluded). Matched on the string prefix `root` + separator,
+/// case-insensitively on Windows, the way
+/// [`crate::library::network::is_under`] matches.
+pub async fn count_under_root(engine: &SqliteRawEngine, root: &str) -> Result<i64, TracksError> {
+    use prax_query::filter::FilterValue as FV;
+    let sep = std::path::MAIN_SEPARATOR;
+    let trimmed = root.trim_end_matches(['/', std::path::MAIN_SEPARATOR]);
+    let prefix = format!("{trimmed}{sep}");
+    let (prefix, sql) = if cfg!(windows) {
+        (
+            prefix.replace('/', "\\"),
+            "SELECT COUNT(*) FROM tracks \
+         WHERE lower(substr(replace(file_path, '/', '\\'), 1, length(?1))) = lower(?1)",
+        )
+    } else {
+        (
+            prefix,
+            "SELECT COUNT(*) FROM tracks WHERE substr(file_path, 1, length(?1)) = ?1",
+        )
+    };
+    engine
+        .raw_sql_scalar(sql, &[FV::String(prefix)])
+        .await
+        .map_err(|e| TracksError::Query(anyhow::Error::from(e)))
+}
+
 /// Point a track at a different file (the recovered base file for an
 /// iTunes ` N` collision-suffix entry) and mark it healthy again.
 /// Fails on the `file_path` UNIQUE constraint if another row already
@@ -776,6 +870,65 @@ mod tests {
             )
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn set_genres_locked_batches_and_only_touches_changed_rows() {
+        let db = tmp_db().await;
+        let a = insert_fixture(&db.engine, "A", "/tmp/ga.flac").await;
+        let b = insert_fixture(&db.engine, "B", "/tmp/gb.flac").await;
+        let n = set_genres_locked(&db.engine, &[(a, "Metalcore"), (b, "Rock 'n' Roll")])
+            .await
+            .unwrap();
+        assert_eq!(n, 2);
+        async fn row(db: &Db, id: i64) -> serde_json::Value {
+            db.engine
+                .raw_sql_first(
+                    "SELECT genre, genre_locked, user_edited FROM tracks WHERE id = ?",
+                    &[prax_query::filter::FilterValue::Int(id)],
+                )
+                .await
+                .unwrap()
+                .into_json()
+        }
+        let ra = row(&db, a).await;
+        assert_eq!(ra["genre"], "Metalcore");
+        assert_eq!(ra["genre_locked"], 1);
+        assert_eq!(ra["user_edited"], 0);
+        assert_eq!(row(&db, b).await["genre"], "Rock 'n' Roll");
+        let n = set_genres_locked(&db.engine, &[(a, "Metalcore"), (999_999, "X")])
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+        assert_eq!(set_genres_locked(&db.engine, &[]).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn sync_keeps_a_locked_genre_but_still_updates_other_fields() {
+        let db = tmp_db().await;
+        seed_source(&db).await;
+        let id = insert_from_itl(&db.engine, &itl_fixture(7, "Old", "/tmp/l.flac"))
+            .await
+            .unwrap();
+        set_genres_locked(&db.engine, &[(id, "Metalcore")])
+            .await
+            .unwrap();
+        let mut again = itl_fixture(7, "New Title", "/tmp/l.flac");
+        again.genre = Some("Pop");
+        update_descriptive_fields(&db.engine, id, &again, 0, 0)
+            .await
+            .unwrap();
+        let row = db
+            .engine
+            .raw_sql_first(
+                "SELECT title, genre FROM tracks WHERE id = ?",
+                &[prax_query::filter::FilterValue::Int(id)],
+            )
+            .await
+            .unwrap()
+            .into_json();
+        assert_eq!(row["title"], "New Title");
+        assert_eq!(row["genre"], "Metalcore");
     }
 
     #[tokio::test]

@@ -69,10 +69,11 @@ fn list_returns_children_only(t: Box<dyn DeviceTransport>) {
 }
 
 fn list_of_missing_dir_is_empty(t: Box<dyn DeviceTransport>) {
-    assert!(t
-        .list(&DevicePath::new("/nope/nothing"))
-        .unwrap()
-        .is_empty());
+    assert!(
+        t.list(&DevicePath::new("/nope/nothing"))
+            .unwrap()
+            .is_empty()
+    );
 }
 
 fn delete_removes_file(t: Box<dyn DeviceTransport>) {
