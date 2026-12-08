@@ -5,19 +5,11 @@ import {
   NetworkAvailability,
   NetworkLibrary,
   NetworkLibraryService,
+  NetworkOutcome,
 } from '../../services/network-library.service';
+import { isPathUnder } from '../../services/playback.service';
 import { UiService } from '../../services/ui.service';
 import { toErrorMessage } from '../../utils/errors';
-
-/**
- * Outcome line for one action. `root` is the library it belongs to, or
- * null for the add form (whose library may not exist yet).
- */
-interface Outcome {
-  root: string | null;
-  text: string;
-  error: boolean;
-}
 
 @Component({
   selector: 'app-settings-network',
@@ -36,9 +28,11 @@ export class SettingsNetworkComponent implements OnInit {
   private nameIsAutomatic = true;
   /**
    * Result of the last action, shown inline: the settings sheet covers
-   * the status bar, so errors reported there would go unseen.
+   * the status bar, so errors reported there would go unseen. Kept in
+   * the service so a scan that finishes after the user left the tab
+   * still reports when they come back.
    */
-  protected readonly outcome = signal<Outcome | null>(null);
+  protected readonly outcome = this.network.outcome;
   /** False until the first list attempt has finished, either way. */
   protected readonly loaded = signal(false);
   protected readonly checking = signal(false);
@@ -90,7 +84,9 @@ export class SettingsNetworkComponent implements OnInit {
       // A failed scan (an unmounted share) still registers the library:
       // report it on its row and clear the form. A refused registration
       // (an overlapping folder) stays in the form to be corrected.
-      const registered = this.network.libraries().some((l) => l.root === root);
+      const registered = this.network
+        .libraries()
+        .some((l) => isPathUnder(l.root, root) && isPathUnder(root, l.root));
       if (registered) this.clearDraft();
       this.outcome.set({ root: registered ? root : null, text, error: true });
     }
@@ -145,7 +141,7 @@ export class SettingsNetworkComponent implements OnInit {
   }
 
   /** The outcome line for `root` (null: the add form), if any. */
-  protected outcomeFor(root: string | null): Outcome | null {
+  protected outcomeFor(root: string | null): NetworkOutcome | null {
     const o = this.outcome();
     return o !== null && o.root === root ? o : null;
   }

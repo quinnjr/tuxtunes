@@ -338,17 +338,20 @@ export class PlaybackService implements OnDestroy {
   }
 
   /**
+   * Set by `tryPlay` when its failure was a network library being
+   * offline or not responding (the file itself may be fine), so the
+   * skip-walks in `next()` and `advanceFromQueue()` step past the rest
+   * of that share instead of trying, and timing out on, every track.
+   */
+  private lastFailureUnreachable = false;
+
+  /** Bumped by `clearQueue()`; see `advanceFromQueue()`. */
+  private queueGeneration = 0;
+
+  /**
    * Mirror the backend's `missing_source` flag onto the loaded rows so
    * the track list dims the row without a full refetch.
    */
-  /**
-   * Set by `tryPlay` when the last failure was a network library being
-   * offline or not responding, so the skip-walks in `next()` and
-   * `advanceFromQueue()` stop instead of trying every track on the
-   * share.
-   */
-  private haltedOnUnreachableShare = false;
-
   private markMissing(trackId: number, message: string): void {
     if (!message.startsWith('File not found')) return;
     this.library.tracks.update((rows) =>
@@ -447,23 +450,63 @@ export class PlaybackService implements OnDestroy {
    * track itself — until one starts or the queue drains, so a single
    * bad queued file doesn't get reported as "started" and stall
    * `next()` before it falls through to the on-screen list.
+   *
+   * A track whose network library is unreachable is not discarded: the
+   * file is fine, the NAS is not. It and every other queued track on
+   * that share are stepped past and put back at the front of the queue,
+   * in order, so they play once the share is back. `shares` carries
+   * what this walk has learned into `next()`'s list walk.
    */
-  async advanceFromQueue(): Promise<TrackRow | null> {
-    this.playSeq++;
-    this.haltedOnUnreachableShare = false;
+  async advanceFromQueue(
+    shares: UnreachableShares = this.unreachableShares(),
+  ): Promise<TrackRow | null> {
+    const seq = ++this.playSeq;
+    const generation = this.queueGeneration;
+    const kept: TrackRow[] = [];
+    const restoreKept = () => {
+      // Put the stepped-past tracks back, unless the user cleared the
+      // queue meanwhile: then they are meant to be gone.
+      if (kept.length > 0 && generation === this.queueGeneration) {
+        this.queue.update((now) => [...kept, ...now]);
+      }
+    };
     for (;;) {
       const q = this.queue();
-      if (q.length === 0) return null;
-      const [head, ...rest] = q;
-      this.queue.set(rest);
-      if (await this.tryPlay(head.id)) return head;
-      if (this.haltedOnUnreachableShare) {
-        // The share is down, not the file: keep the track queued so it
-        // plays once the NAS is back.
-        this.queue.update((now) => [head, ...now]);
+      if (q.length === 0) {
+        restoreKept();
         return null;
       }
+      const [head, ...rest] = q;
+      // Removed before playing, so the track that starts is never also
+      // the one the prefetch picks to follow it.
+      this.queue.set(rest);
+      if (shares.isDown(head.filePath)) {
+        kept.push(head);
+        continue;
+      }
+      const started = await this.tryPlay(head.id);
+      if (started) {
+        restoreKept();
+        return head;
+      }
+      if (this.lastFailureUnreachable) kept.push(head);
+      if (seq !== this.playSeq) {
+        restoreKept();
+        return null;
+      }
+      if (this.lastFailureUnreachable) {
+        await shares.markDown(head.filePath);
+        if (seq !== this.playSeq) {
+          restoreKept();
+          return null;
+        }
+      }
     }
+  }
+
+  /** A fresh record of the shares one skip-walk found unreachable. */
+  private unreachableShares(): UnreachableShares {
+    return new UnreachableShares(() => this.tauri.invoke<string[]>('network_library_roots'));
   }
 
   /**
@@ -569,9 +612,9 @@ export class PlaybackService implements OnDestroy {
    * `currentTrackId` may already be null.
    */
   async next(afterId: number | null = this.currentTrackId()): Promise<TrackRow | null> {
-    const fromQueue = await this.advanceFromQueue();
+    const shares = this.unreachableShares();
+    const fromQueue = await this.advanceFromQueue(shares);
     if (fromQueue !== null) return fromQueue;
-    if (this.haltedOnUnreachableShare) return null;
     const seq = this.playSeq;
     const rows = this.library.tracks();
     const start = afterId === null ? -1 : rows.findIndex((t) => t.id === afterId);
@@ -579,14 +622,20 @@ export class PlaybackService implements OnDestroy {
     let failCount = 0;
     for (const candidate of rows.slice(start + 1)) {
       if (candidate.missing) continue;
+      // Every later track on a share that is down would fail the same
+      // way, each after a network timeout: step past them all, and keep
+      // walking toward something playable.
+      if (shares.isDown(candidate.filePath)) continue;
       if (seq !== this.playSeq) return null;
       const started = await this.tryPlay(candidate.id);
       if (seq !== this.playSeq) return null;
       if (started) return candidate;
-      // Every later track on that share would fail the same way, each
-      // after a network timeout, and the walk's own summary would bury
-      // the one message that says what is wrong.
-      if (this.haltedOnUnreachableShare) return null;
+      if (this.lastFailureUnreachable) {
+        // Not a bad file, so not counted toward the give-up cap (which
+        // would also bury the one message that says what is wrong).
+        await shares.markDown(candidate.filePath);
+        continue;
+      }
       failCount++;
       if (failCount >= 25) {
         this.ui.reportError(`Stopped: ${failCount} tracks in a row could not be played`);
@@ -600,7 +649,7 @@ export class PlaybackService implements OnDestroy {
   private async tryPlay(trackId: number): Promise<boolean> {
     // `loadfile replace` discards whatever the engine had pre-queued.
     this.prefetched = null;
-    this.haltedOnUnreachableShare = false;
+    this.lastFailureUnreachable = false;
     try {
       await this.tauri.invoke<void>('play_track', { trackId });
       this.ui.clearError();
@@ -609,12 +658,13 @@ export class PlaybackService implements OnDestroy {
       const message = toErrorMessage(error);
       this.ui.reportError(message);
       this.markMissing(trackId, message);
-      this.haltedOnUnreachableShare = isNetworkUnreachable(message);
+      this.lastFailureUnreachable = isNetworkUnreachable(message);
       return false;
     }
   }
 
   clearQueue(): void {
+    this.queueGeneration++;
     this.queue.set([]);
     this.refreshPrefetch();
   }
@@ -645,4 +695,47 @@ export class PlaybackService implements OnDestroy {
  */
 export function isNetworkUnreachable(message: string): boolean {
   return message.startsWith('The network library ');
+}
+
+/**
+ * Network library roots that one skip-walk found unreachable. The roots
+ * are fetched (without probing anything) the first time a track fails
+ * that way; a track whose root cannot be told is skipped on its own.
+ */
+export class UnreachableShares {
+  private roots: Promise<string[]> | null = null;
+  private readonly down: string[] = [];
+
+  constructor(private readonly loadRoots: () => Promise<string[]>) {}
+
+  /** Whether `path` lies on a share already found unreachable. */
+  isDown(path: string): boolean {
+    return this.down.some((root) => isPathUnder(root, path));
+  }
+
+  /** Record the share holding `path` as unreachable for this walk. */
+  async markDown(path: string): Promise<void> {
+    this.roots ??= this.loadRoots().catch((error: unknown) => {
+      console.error('failed to read network library roots', error);
+      return [];
+    });
+    const roots = await this.roots;
+    this.down.push(roots.find((root) => isPathUnder(root, path)) ?? path);
+  }
+}
+
+/**
+ * Whether `path` is `root` or inside it, compared by path segment with
+ * either separator and without case. Lenient on purpose: it only
+ * decides which tracks a walk skips, never anything on disk.
+ */
+export function isPathUnder(root: string, path: string): boolean {
+  const r = comparablePath(root);
+  const p = comparablePath(path);
+  return p === r || p.startsWith(r + '/');
+}
+
+/** `p` with `/` separators, no trailing separator, and case folded. */
+function comparablePath(p: string): string {
+  return p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
 }

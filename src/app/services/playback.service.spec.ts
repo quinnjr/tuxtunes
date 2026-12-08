@@ -2,7 +2,7 @@ import { Injector, runInInjectionContext } from '@angular/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LibraryService } from './library.service';
 import { UiService } from './ui.service';
-import { PlaybackService, type TrackRow } from './playback.service';
+import { PlaybackService, isPathUnder, type TrackRow } from './playback.service';
 import { TauriService } from './tauri.service';
 
 type Listener = (payload: unknown) => void;
@@ -866,34 +866,84 @@ describe('PlaybackService', () => {
     expect(playTrackCalls.length).toBe(25);
   });
 
-  it('next() stops at the first track on an unreachable network library', async () => {
-    const offline = 'The network library “NAS” is offline. Make sure the share is mounted.';
-    const harness = build(async (cmd) => {
-      if (cmd === 'play_track') throw new Error(offline);
-      return [];
+  describe('unreachable network library', () => {
+    const OFFLINE = 'The network library “NAS” is offline. Make sure the share is mounted.';
+    const nas = (id: number) => ({ ...TRACK, id, filePath: `/mnt/nas/music/${id}.flac` });
+    const local = (id: number) => ({ ...TRACK, id, filePath: `/home/me/Music/${id}.flac` });
+
+    function offlineHarness(onPlay?: (id: number) => Promise<void> | void) {
+      return build(async (cmd, args) => {
+        if (cmd === 'network_library_roots') return ['/mnt/nas/music'];
+        if (cmd === 'play_track') {
+          const id = (args as { trackId: number }).trackId;
+          await onPlay?.(id);
+          if (id < 100) throw new Error(OFFLINE);
+        }
+        return [];
+      });
+    }
+    const playCalls = (h: ReturnType<typeof build>) =>
+      h.invoke.mock.calls
+        .filter(([cmd]) => cmd === 'play_track')
+        .map(([, args]) => (args as { trackId: number }).trackId);
+
+    it('next() steps past the rest of the share and plays the next local track', async () => {
+      const harness = offlineHarness();
+      await harness.ready;
+      harness.library.tracks.set([nas(1), nas(2), nas(3), local(100)]);
+      const started = await harness.svc.next(null);
+      expect(started?.id).toBe(100);
+      // One try on the share, then its other tracks are skipped untried.
+      expect(playCalls(harness)).toEqual([1, 100]);
+      expect(harness.library.tracks().some((t) => t.missing)).toBe(false);
     });
-    await harness.ready;
-    harness.library.tracks.set(Array.from({ length: 10 }, (_, i) => ({ ...TRACK, id: i + 1 })));
-    expect(await harness.svc.next(null)).toBeNull();
-    const calls = harness.invoke.mock.calls.filter(([cmd]) => cmd === 'play_track');
-    expect(calls).toHaveLength(1);
-    // The message that says what is wrong stays, and nothing is flagged.
-    expect(harness.svc.lastError()).toBe(offline);
-    expect(harness.library.tracks().some((t) => t.missing)).toBe(false);
+
+    it('next() keeps the share message when nothing playable remains', async () => {
+      const harness = offlineHarness();
+      await harness.ready;
+      harness.library.tracks.set(Array.from({ length: 30 }, (_, i) => nas(i + 1)));
+      expect(await harness.svc.next(null)).toBeNull();
+      expect(playCalls(harness)).toEqual([1]);
+      expect(harness.svc.lastError()).toBe(OFFLINE);
+    });
+
+    it('keeps queued share tracks queued, in order, and plays past them', async () => {
+      const harness = offlineHarness();
+      await harness.ready;
+      harness.library.tracks.set([local(101)]);
+      harness.svc.enqueue(nas(1));
+      harness.svc.enqueue(nas(2));
+      harness.svc.enqueue(local(100));
+      const started = await harness.svc.next(null);
+      expect(started?.id).toBe(100);
+      expect(playCalls(harness)).toEqual([1, 100]);
+      expect(harness.svc.queue().map((t) => t.id)).toEqual([1, 2]);
+    });
+
+    it('does not bring back a queue the user cleared mid-walk', async () => {
+      let release: (() => void) | undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const harness = offlineHarness((id) => (id === 1 ? gate : undefined));
+      await harness.ready;
+      harness.svc.enqueue(nas(1));
+      harness.svc.enqueue(nas(2));
+      const walk = harness.svc.next(null);
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+      harness.svc.clearQueue();
+      release?.();
+      expect(await walk).toBeNull();
+      expect(harness.svc.queue()).toEqual([]);
+    });
   });
 
-  it('keeps a queued track queued when its network library is unreachable', async () => {
-    const harness = build(async (cmd) => {
-      if (cmd === 'play_track') throw new Error('The network library “NAS” is not responding.');
-      return [];
-    });
-    await harness.ready;
-    harness.library.tracks.set([{ ...TRACK, id: 5 }]);
-    harness.svc.enqueue({ ...TRACK, id: 1 });
-    harness.svc.enqueue({ ...TRACK, id: 2 });
-    expect(await harness.svc.next(null)).toBeNull();
-    expect(harness.svc.queue().map((t) => t.id)).toEqual([1, 2]);
-    expect(harness.invoke).not.toHaveBeenCalledWith('play_track', { trackId: 5 });
+  it('isPathUnder matches whole segments with either separator', () => {
+    expect(isPathUnder('/mnt/nas', '/mnt/nas/a.flac')).toBe(true);
+    expect(isPathUnder('/mnt/nas/', '/mnt/nas')).toBe(true);
+    expect(isPathUnder('/mnt/nas', '/mnt/nas2/a.flac')).toBe(false);
+    expect(isPathUnder(String.raw`Z:\Music`, String.raw`z:\music\A\track.flac`)).toBe(true);
+    expect(isPathUnder(String.raw`Z:\Music`, String.raw`Z:\Musicals\a.flac`)).toBe(false);
   });
 
   it('reorderQueue() is a no-op for out-of-range indices', () => {

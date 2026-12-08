@@ -58,6 +58,7 @@ pub fn run() {
             commands::network::add_network_library,
             commands::network::rescan_network_library,
             commands::network::remove_network_library,
+            commands::network::network_library_roots,
             commands::library::update_track_metadata,
             commands::library::write_tags_to_files,
             commands::library::remove_track,

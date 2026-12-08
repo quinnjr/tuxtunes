@@ -176,6 +176,22 @@ pub async fn rescan_network_library(
     scan(engine, &lib, progress_emitter(app, root)).await
 }
 
+/// Every registered root, in both spellings, without probing anything:
+/// the player uses it to step past the rest of a share once one of its
+/// tracks reports the share unreachable.
+#[tauri::command]
+pub async fn network_library_roots(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<String>, String> {
+    let libs = network::list(&state.db.engine)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(libs
+        .into_iter()
+        .flat_map(|l| std::iter::once(l.root).chain(l.canonical_root))
+        .collect())
+}
+
 /// Unregister a library. Its tracks stay in the library.
 #[tauri::command]
 pub async fn remove_network_library(

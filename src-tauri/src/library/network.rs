@@ -126,20 +126,41 @@ pub async fn add(
         return Err(NetworkError::NotAbsolute);
     }
     let root_str = trim_trailing_separators(&root.to_string_lossy()).to_string();
+    // Resolve the root first, bounded since the share may be the hung
+    // thing: the overlap checks below must see both spellings. A failure
+    // just means only the picked spelling is known.
+    let canonical_root = {
+        let p = PathBuf::from(&root_str);
+        bounded(PROBE_TIMEOUT, move || std::fs::canonicalize(p))
+            .await
+            .and_then(Result::ok)
+            .map(|c| c.to_string_lossy().into_owned())
+            .filter(|c| !same_root(c, &root_str))
+    };
+    let candidate = NetworkLibrary {
+        name: String::new(),
+        root: root_str.clone(),
+        canonical_root: canonical_root.clone(),
+    };
+    let spellings: Vec<&str> = std::iter::once(root_str.as_str())
+        .chain(canonical_root.as_deref())
+        .collect();
+
     let _guard = LIST_LOCK.lock().await;
     let mut libs = list(engine).await?;
 
     for lib in &libs {
-        if lib.contains(Path::new(&root_str)) {
+        if spellings.iter().any(|s| lib.contains(Path::new(s))) {
             return Err(NetworkError::InsideExisting(root_str, lib.name.clone()));
         }
-        if is_under(Path::new(&root_str), Path::new(&lib.root)) {
+        let theirs = std::iter::once(lib.root.as_str()).chain(lib.canonical_root.as_deref());
+        if theirs.into_iter().any(|t| candidate.contains(Path::new(t))) {
             return Err(NetworkError::ContainsExisting(root_str, lib.name.clone()));
         }
     }
 
     let managed = preferences::get_library_root(engine).await?;
-    if is_under(&managed, Path::new(&root_str)) || is_under(Path::new(&root_str), &managed) {
+    if candidate.contains(&managed) || spellings.iter().any(|s| is_under(&managed, Path::new(s))) {
         return Err(NetworkError::OverlapsManagedRoot(
             root_str,
             managed.display().to_string(),
@@ -151,17 +172,6 @@ pub async fn add(
         .filter(|n| !n.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| default_name(Path::new(&root_str)));
-    // Resolve the root while we are here; bounded, since the share may
-    // be the hung thing. A failure just means only the picked spelling
-    // matches.
-    let canonical_root = {
-        let p = PathBuf::from(&root_str);
-        bounded(PROBE_TIMEOUT, move || std::fs::canonicalize(p))
-            .await
-            .and_then(Result::ok)
-            .map(|c| c.to_string_lossy().into_owned())
-            .filter(|c| !same_root(c, &root_str))
-    };
     let lib = NetworkLibrary {
         name,
         root: root_str,
@@ -191,25 +201,37 @@ pub fn find<'a>(libs: &'a [NetworkLibrary], path: &Path) -> Option<&'a NetworkLi
     libs.iter().find(|l| l.contains(path))
 }
 
-/// `path` rewritten under its library's picked root when it is spelled
-/// through the canonical root instead. Rows are deduplicated on the
-/// exact `file_path` string, so `tuxtunes-cli import` (which
-/// canonicalizes its arguments) must store the spelling the GUI stores.
-/// `None` when `path` is not under any library's canonical root.
+/// `path` respelled under its library's picked root, whichever way it
+/// reaches the library (the picked spelling, the canonical root, or a
+/// `\\?\` verbatim form of either). Rows are deduplicated on the exact
+/// `file_path` string, so `tuxtunes-cli import` (which canonicalizes its
+/// arguments) must store the spelling the GUI stores. `None` when
+/// `path` is in no library.
 pub fn to_library_spelling(libs: &[NetworkLibrary], path: &Path) -> Option<PathBuf> {
-    libs.iter().find_map(|l| {
-        let canonical = l.canonical_root.as_deref()?;
-        let rel = path.strip_prefix(canonical).ok()?;
-        // Only the plain segments: stripping a verbatim UNC prefix can
-        // leave a root component behind, and joining that would
-        // replace the root instead of extending it.
-        let mut out = PathBuf::from(&l.root);
-        for c in rel.components() {
-            if let std::path::Component::Normal(seg) = c {
-                out.push(seg);
-            }
-        }
-        Some(out)
+    let lib = find(libs, path)?;
+    let matched = if is_under(Path::new(&lib.root), path) {
+        lib.root.as_str()
+    } else {
+        lib.canonical_root.as_deref()?
+    };
+    // Every spelling of a root (drive, `\\?\` drive, UNC, verbatim UNC)
+    // puts the server/share or drive in the prefix component, so the
+    // plain segments line up: skip as many as the matched root has and
+    // keep the rest. Only plain segments are carried over, so a root
+    // component left behind by a verbatim prefix cannot replace the
+    // picked root.
+    let depth = normal_segments(Path::new(matched)).count();
+    let mut out = PathBuf::from(&lib.root);
+    for seg in normal_segments(path).skip(depth) {
+        out.push(seg);
+    }
+    Some(out)
+}
+
+fn normal_segments(p: &Path) -> impl Iterator<Item = &std::ffi::OsStr> {
+    p.components().filter_map(|c| match c {
+        std::path::Component::Normal(seg) => Some(seg),
+        _ => None,
     })
 }
 
@@ -635,6 +657,27 @@ mod tests {
             Path::new(r"Z:\Music"),
             Path::new(r"\\?\Z:\Music\a.flac")
         ));
+        // Picked as a UNC path or a plain drive: the canonical form only
+        // adds `\\?\`, so no canonical root is stored, and the CLI's
+        // spelling must still be folded onto the picked one.
+        let unc = [NetworkLibrary {
+            name: "NAS".into(),
+            root: r"\\nas\music".into(),
+            canonical_root: None,
+        }];
+        assert_eq!(
+            to_library_spelling(&unc, Path::new(r"\\?\UNC\nas\music\A\01.flac")),
+            Some(PathBuf::from(r"\\nas\music\A\01.flac"))
+        );
+        let drive = [NetworkLibrary {
+            name: "D".into(),
+            root: r"D:\Music".into(),
+            canonical_root: None,
+        }];
+        assert_eq!(
+            to_library_spelling(&drive, Path::new(r"\\?\D:\Music\A\01.flac")),
+            Some(PathBuf::from(r"D:\Music\A\01.flac"))
+        );
         // A mapped drive canonicalizes to its UNC path.
         let lib = NetworkLibrary {
             name: "NAS".into(),

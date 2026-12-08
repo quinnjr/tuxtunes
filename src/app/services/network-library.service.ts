@@ -14,6 +14,16 @@ export interface NetworkLibrary {
   trackCount: number;
 }
 
+/**
+ * Outcome line of the last add, rescan or remove. `root` is the library
+ * it belongs to, or null for the add form (whose library may not exist).
+ */
+export interface NetworkOutcome {
+  root: string | null;
+  text: string;
+  error: boolean;
+}
+
 /** How far an add or rescan has got (`network:scan-progress`). */
 export interface ScanProgress {
   root: string;
@@ -35,6 +45,8 @@ export class NetworkLibraryService implements OnDestroy {
   readonly scanning = signal<string | null>(null);
   /** Progress of the running scan, once the share has been walked. */
   readonly scanProgress = signal<ScanProgress | null>(null);
+  /** Result of the last action, shown by the settings tab. */
+  readonly outcome = signal<NetworkOutcome | null>(null);
 
   private readonly unlisteners: UnlistenFn[] = [];
   private destroyed = false;
