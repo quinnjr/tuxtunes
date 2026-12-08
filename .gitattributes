@@ -1,0 +1,13 @@
+# Normalize every text file to LF, in the repository and on checkout,
+# regardless of core.autocrlf. Git detects binaries on its own; the
+# entries below just make the common ones explicit.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.dll binary
+*.a binary
+*.lib binary
+*.woff binary
+*.woff2 binary
