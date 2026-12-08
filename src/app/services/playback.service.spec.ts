@@ -866,6 +866,36 @@ describe('PlaybackService', () => {
     expect(playTrackCalls.length).toBe(25);
   });
 
+  it('next() stops at the first track on an unreachable network library', async () => {
+    const offline = 'The network library “NAS” is offline. Make sure the share is mounted.';
+    const harness = build(async (cmd) => {
+      if (cmd === 'play_track') throw new Error(offline);
+      return [];
+    });
+    await harness.ready;
+    harness.library.tracks.set(Array.from({ length: 10 }, (_, i) => ({ ...TRACK, id: i + 1 })));
+    expect(await harness.svc.next(null)).toBeNull();
+    const calls = harness.invoke.mock.calls.filter(([cmd]) => cmd === 'play_track');
+    expect(calls).toHaveLength(1);
+    // The message that says what is wrong stays, and nothing is flagged.
+    expect(harness.svc.lastError()).toBe(offline);
+    expect(harness.library.tracks().some((t) => t.missing)).toBe(false);
+  });
+
+  it('keeps a queued track queued when its network library is unreachable', async () => {
+    const harness = build(async (cmd) => {
+      if (cmd === 'play_track') throw new Error('The network library “NAS” is not responding.');
+      return [];
+    });
+    await harness.ready;
+    harness.library.tracks.set([{ ...TRACK, id: 5 }]);
+    harness.svc.enqueue({ ...TRACK, id: 1 });
+    harness.svc.enqueue({ ...TRACK, id: 2 });
+    expect(await harness.svc.next(null)).toBeNull();
+    expect(harness.svc.queue().map((t) => t.id)).toEqual([1, 2]);
+    expect(harness.invoke).not.toHaveBeenCalledWith('play_track', { trackId: 5 });
+  });
+
   it('reorderQueue() is a no-op for out-of-range indices', () => {
     const { svc } = build();
     const a = { ...TRACK, id: 1 };

@@ -49,7 +49,29 @@ pub struct NetworkLibrary {
     pub name: String,
     /// Absolute path of the mounted folder, as the user picked it.
     pub root: String,
+    /// The same folder resolved by the filesystem when it was added
+    /// (symlinks followed; on Windows a mapped drive becomes its UNC
+    /// path). Paths spelled the canonical way, as `tuxtunes-cli import`
+    /// stores them, still match. `None` when the share was down at the
+    /// time or the two spellings agree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical_root: Option<String>,
 }
+
+impl NetworkLibrary {
+    /// Whether `path` lies inside this library under either spelling.
+    pub fn contains(&self, path: &Path) -> bool {
+        is_under(Path::new(&self.root), path)
+            || self
+                .canonical_root
+                .as_deref()
+                .is_some_and(|c| is_under(Path::new(c), path))
+    }
+}
+
+/// Serializes read-modify-write of the stored list, so two concurrent
+/// adds (or an add and a remove) cannot drop one another's change.
+static LIST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Whether a library's root can be reached right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -104,14 +126,14 @@ pub async fn add(
         return Err(NetworkError::NotAbsolute);
     }
     let root_str = trim_trailing_separators(&root.to_string_lossy()).to_string();
+    let _guard = LIST_LOCK.lock().await;
     let mut libs = list(engine).await?;
 
     for lib in &libs {
-        let other = Path::new(&lib.root);
-        if is_under(other, Path::new(&root_str)) {
+        if lib.contains(Path::new(&root_str)) {
             return Err(NetworkError::InsideExisting(root_str, lib.name.clone()));
         }
-        if is_under(Path::new(&root_str), other) {
+        if is_under(Path::new(&root_str), Path::new(&lib.root)) {
             return Err(NetworkError::ContainsExisting(root_str, lib.name.clone()));
         }
     }
@@ -129,9 +151,21 @@ pub async fn add(
         .filter(|n| !n.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| default_name(Path::new(&root_str)));
+    // Resolve the root while we are here; bounded, since the share may
+    // be the hung thing. A failure just means only the picked spelling
+    // matches.
+    let canonical_root = {
+        let p = PathBuf::from(&root_str);
+        bounded(PROBE_TIMEOUT, move || std::fs::canonicalize(p))
+            .await
+            .and_then(Result::ok)
+            .map(|c| c.to_string_lossy().into_owned())
+            .filter(|c| !same_root(c, &root_str))
+    };
     let lib = NetworkLibrary {
         name,
         root: root_str,
+        canonical_root,
     };
     libs.push(lib.clone());
     preferences::set(engine, preferences::KEY_NETWORK_LIBRARIES, &libs).await?;
@@ -141,6 +175,7 @@ pub async fn add(
 /// Unregister the library at `root`. Its tracks stay in the library
 /// and become ordinary local-path tracks.
 pub async fn remove(engine: &SqliteRawEngine, root: &str) -> Result<(), NetworkError> {
+    let _guard = LIST_LOCK.lock().await;
     let mut libs = list(engine).await?;
     let before = libs.len();
     libs.retain(|l| !same_root(&l.root, root));
@@ -153,7 +188,29 @@ pub async fn remove(engine: &SqliteRawEngine, root: &str) -> Result<(), NetworkE
 
 /// The library `path` belongs to, if any.
 pub fn find<'a>(libs: &'a [NetworkLibrary], path: &Path) -> Option<&'a NetworkLibrary> {
-    libs.iter().find(|l| is_under(Path::new(&l.root), path))
+    libs.iter().find(|l| l.contains(path))
+}
+
+/// `path` rewritten under its library's picked root when it is spelled
+/// through the canonical root instead. Rows are deduplicated on the
+/// exact `file_path` string, so `tuxtunes-cli import` (which
+/// canonicalizes its arguments) must store the spelling the GUI stores.
+/// `None` when `path` is not under any library's canonical root.
+pub fn to_library_spelling(libs: &[NetworkLibrary], path: &Path) -> Option<PathBuf> {
+    libs.iter().find_map(|l| {
+        let canonical = l.canonical_root.as_deref()?;
+        let rel = path.strip_prefix(canonical).ok()?;
+        // Only the plain segments: stripping a verbatim UNC prefix can
+        // leave a root component behind, and joining that would
+        // replace the root instead of extending it.
+        let mut out = PathBuf::from(&l.root);
+        for c in rel.components() {
+            if let std::path::Component::Normal(seg) = c {
+                out.push(seg);
+            }
+        }
+        Some(out)
+    })
 }
 
 /// The library `path` belongs to, read fresh from preferences. A
@@ -189,14 +246,25 @@ pub fn is_under(root: &Path, path: &Path) -> bool {
     path.len() > root.len() && path.starts_with(&root) && path.as_bytes()[root.len()] == b'/'
 }
 
-fn same_root(a: &str, b: &str) -> bool {
+/// Whether two root strings name the same folder, compared the way
+/// [`is_under`] compares.
+pub fn same_root(a: &str, b: &str) -> bool {
     normalize(a) == normalize(b)
 }
 
 /// Comparison form of a path string: trailing separators dropped, and
-/// on Windows `\` folded to `/` and case folded.
+/// on Windows the verbatim prefix that `canonicalize` adds removed
+/// (`\\?\UNC\nas\x` becomes `\\nas\x`, `\\?\Z:\x` becomes `Z:\x`), `\`
+/// folded to `/`, and case folded.
 fn normalize(s: &str) -> String {
     let s = if cfg!(windows) {
+        let s = if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{rest}")
+        } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+            rest.to_string()
+        } else {
+            s.to_string()
+        };
         s.replace('\\', "/").to_lowercase()
     } else {
         s.to_string()
@@ -283,7 +351,9 @@ pub enum Reachability {
 
 impl Reachability {
     /// The message the UI shows for an unplayable track, or `None` when
-    /// the file is present.
+    /// the file is present. The frontend keys on the wording: "File not
+    /// found" flags the row, and "The network library " stops
+    /// auto-advance (`isNetworkUnreachable` in playback.service.ts).
     pub fn error_message(&self, file_path: &str) -> Option<String> {
         match self {
             Self::Present => None,
@@ -552,5 +622,69 @@ mod tests {
         std::fs::write(&f, b"x").unwrap();
         assert_eq!(presence(&f, FILE_TIMEOUT).await, Presence::Present);
         assert_eq!(presence(dir.path(), FILE_TIMEOUT).await, Presence::Missing);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn canonicalized_windows_spellings_match_the_picked_root() {
+        assert!(is_under(
+            Path::new(r"\\nas\music"),
+            Path::new(r"\\?\UNC\nas\music\a.flac")
+        ));
+        assert!(is_under(
+            Path::new(r"Z:\Music"),
+            Path::new(r"\\?\Z:\Music\a.flac")
+        ));
+        // A mapped drive canonicalizes to its UNC path.
+        let lib = NetworkLibrary {
+            name: "NAS".into(),
+            root: r"Z:\Music".into(),
+            canonical_root: Some(r"\\?\UNC\nas\music".into()),
+        };
+        assert!(lib.contains(Path::new(r"\\?\UNC\nas\music\A\01.flac")));
+        assert_eq!(
+            to_library_spelling(&[lib], Path::new(r"\\?\UNC\nas\music\A\01.flac")),
+            Some(PathBuf::from(r"Z:\Music\A\01.flac"))
+        );
+    }
+
+    #[test]
+    fn the_canonical_root_matches_and_is_respelled_to_the_picked_root() {
+        let lib = NetworkLibrary {
+            name: "NAS".into(),
+            root: abs("/home/me/nas").to_string_lossy().into_owned(),
+            canonical_root: Some(abs("/mnt/nas").to_string_lossy().into_owned()),
+        };
+        let via_link = abs("/mnt/nas/A/01.flac");
+        assert!(lib.contains(&via_link));
+        assert!(lib.contains(&abs("/home/me/nas/A/01.flac")));
+        assert!(!lib.contains(&abs("/mnt/other/01.flac")));
+
+        let libs = [lib];
+        assert_eq!(
+            to_library_spelling(&libs, &via_link),
+            Some(abs("/home/me/nas/A/01.flac"))
+        );
+        assert_eq!(to_library_spelling(&libs, &abs("/mnt/other/x.flac")), None);
+    }
+
+    #[tokio::test]
+    async fn concurrent_adds_keep_every_registration() {
+        let (_d, db) = tmp_db().await;
+        let engine = std::sync::Arc::clone(&db.engine);
+        let tasks: Vec<_> = (0..8)
+            .map(|i| {
+                let engine = std::sync::Arc::clone(&engine);
+                tokio::spawn(async move {
+                    add(&engine, None, &abs(&format!("/mnt/share{i}")))
+                        .await
+                        .unwrap();
+                })
+            })
+            .collect();
+        for t in tasks {
+            t.await.unwrap();
+        }
+        assert_eq!(list(&engine).await.unwrap().len(), 8);
     }
 }

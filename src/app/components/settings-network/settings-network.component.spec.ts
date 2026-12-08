@@ -8,7 +8,10 @@ import { SettingsNetworkComponent, describeScan } from './settings-network.compo
 interface Internals {
   draftRoot: { set(v: string | null): void; (): string | null };
   draftName: { set(v: string): void; (): string };
-  lastScan(): { root: string; text: string } | null;
+  outcome(): { root: string | null; text: string; error: boolean } | null;
+  pickFolder(): Promise<void>;
+  editName(name: string): void;
+  scanStatus(root: string | null): string | null;
   add(): Promise<void>;
   rescan(lib: NetworkLibrary): Promise<void>;
   remove(lib: NetworkLibrary): void;
@@ -21,7 +24,10 @@ const NAS: NetworkLibrary = {
   trackCount: 1200,
 };
 
-async function setup(opts: { libs?: NetworkLibrary[]; addFails?: string } = {}) {
+async function setup(
+  opts: { libs?: NetworkLibrary[]; addFails?: string; refuse?: string; picks?: string[] } = {},
+) {
+  const picks = [...(opts.picks ?? [])];
   let libs = [...(opts.libs ?? [])];
   const stub = tauriStub(async (cmd, args) => {
     switch (cmd) {
@@ -29,6 +35,7 @@ async function setup(opts: { libs?: NetworkLibrary[]; addFails?: string } = {}) 
         return libs;
       }
       case 'add_network_library': {
+        if (opts.refuse) throw new Error(opts.refuse);
         const root = args?.['root'] as string;
         libs = [
           ...libs,
@@ -63,7 +70,9 @@ async function setup(opts: { libs?: NetworkLibrary[]; addFails?: string } = {}) 
   await fixture.whenStable();
   fixture.detectChanges();
   const cmp = fixture.componentInstance as unknown as Internals;
-  return { stub, fixture, cmp, ui: TestBed.inject(UiService) };
+  const ui = TestBed.inject(UiService);
+  ui.pickDirectory = async () => picks.shift() ?? null;
+  return { stub, fixture, cmp, ui };
 }
 
 describe('SettingsNetworkComponent', () => {
@@ -96,26 +105,64 @@ describe('SettingsNetworkComponent', () => {
       name: 'Living Room',
     });
     expect(cmp.draftRoot()).toBeNull();
-    expect(cmp.lastScan()).toEqual({ root: '/mnt/nas/music', text: '3 added' });
+    expect(cmp.outcome()).toEqual({ root: '/mnt/nas/music', text: '3 added', error: false });
     expect(
       (fixture.nativeElement as HTMLElement).querySelectorAll('[data-testid="network-library"]'),
     ).toHaveLength(1);
   });
 
-  it('keeps a library that registered but could not be scanned, and shows the error', async () => {
-    const { cmp, ui } = await setup({ addFails: '“music” is offline or empty.' });
+  it('keeps a library that registered but could not be scanned, and shows the error on it', async () => {
+    const { cmp, fixture } = await setup({ addFails: '“music” is offline or empty.' });
     cmp.draftRoot.set('/mnt/nas/music');
     await cmp.add();
+    fixture.detectChanges();
 
-    expect(ui.lastError()).toContain('offline');
     expect(cmp.draftRoot()).toBeNull();
     expect(TestBed.inject(NetworkLibraryService).libraries()).toHaveLength(1);
+    const row = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="network-library"]',
+    );
+    expect(row?.textContent).toContain('offline or empty');
+  });
+
+  it('shows a refused registration inline and keeps the form filled in', async () => {
+    const { cmp, fixture } = await setup({ refuse: 'overlaps the managed library folder' });
+    cmp.draftRoot.set('/home/me/Music/TuxTunes/nas');
+    await cmp.add();
+    fixture.detectChanges();
+
+    expect(cmp.draftRoot()).toBe('/home/me/Music/TuxTunes/nas');
+    const status = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="network-add-status"]',
+    );
+    expect(status?.textContent).toContain('overlaps the managed library folder');
+  });
+
+  it('names the library after the folder until the user types a name', async () => {
+    const { cmp } = await setup({ picks: ['/mnt/a/Music/', String.raw`Z:\Other`, '/mnt/c'] });
+    await cmp.pickFolder();
+    expect(cmp.draftName()).toBe('Music');
+    await cmp.pickFolder();
+    expect(cmp.draftName()).toBe('Other');
+    cmp.editName('Living Room');
+    await cmp.pickFolder();
+    expect(cmp.draftName()).toBe('Living Room');
+  });
+
+  it('shows scan progress for the library being scanned', async () => {
+    const { stub, cmp } = await setup({ libs: [NAS] });
+    const network = TestBed.inject(NetworkLibraryService);
+    network.scanning.set(NAS.root);
+    expect(cmp.scanStatus(NAS.root)).toContain('Looking for music');
+    stub.emit('network:scan-progress', { root: NAS.root, current: 1200, total: 4000 });
+    expect(cmp.scanStatus(NAS.root)).toBe('Scanning 1,200 of 4,000 files…');
+    expect(cmp.scanStatus(null)).toBeNull();
   });
 
   it('rescans and summarizes what changed', async () => {
     const { cmp } = await setup({ libs: [NAS] });
     await cmp.rescan(NAS);
-    expect(cmp.lastScan()?.text).toBe('2 added, 1,200 already in the library, 1 could not be read');
+    expect(cmp.outcome()?.text).toBe('2 added, 1,200 already in the library, 1 could not be read');
   });
 
   it('asks before removing and keeps the tracks', async () => {

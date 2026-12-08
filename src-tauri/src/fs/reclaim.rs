@@ -102,7 +102,14 @@ async fn run_reclaim(
 }
 
 /// Every row that records where its file was copied from.
+///
+/// An original on a network library is never offered. Trashing it would
+/// delete it from the NAS for every client, verifying it would read it
+/// back over the network, and a `stat` on a hung share would block; and
+/// while the share is offline the original looks gone, which would make
+/// [`reclaim_one`] forget it.
 async fn candidates(engine: &SqliteRawEngine) -> Result<Vec<Candidate>, anyhow::Error> {
+    let network = crate::library::network::list(engine).await?;
     let rows = engine
         .raw_sql_query(
             "SELECT id, file_path, original_path FROM tracks \
@@ -122,6 +129,7 @@ async fn candidates(engine: &SqliteRawEngine) -> Result<Vec<Candidate>, anyhow::
                 original: PathBuf::from(text("original_path")?),
             })
         })
+        .filter(|c| crate::library::network::find(&network, &c.original).is_none())
         .collect())
 }
 
@@ -285,6 +293,28 @@ mod tests {
         // A second run finds nothing to do.
         let again = reclaim_all_headless(&db.engine).await.unwrap();
         assert_eq!(again, ReclaimStats::default());
+    }
+
+    #[tokio::test]
+    async fn an_original_on_a_network_library_is_never_offered_or_trashed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (db, root, incoming) = db_with_root(tmp.path()).await;
+
+        // Copied in before the share was registered as a network library.
+        let original = incoming.join("a.wav");
+        write_minimal_wav(&original);
+        let managed = root.join("a.wav");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::copy(&original, &managed).unwrap();
+        add_copied_track(&db, &managed, &original).await;
+        crate::library::network::add(&db.engine, Some("NAS"), &incoming)
+            .await
+            .unwrap();
+
+        assert_eq!(pending(&db.engine).await.unwrap(), (0, 0));
+        let stats = reclaim_all_headless(&db.engine).await.unwrap();
+        assert_eq!(stats, ReclaimStats::default());
+        assert!(original.is_file(), "the NAS copy must survive");
     }
 
     #[tokio::test]

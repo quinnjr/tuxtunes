@@ -9,6 +9,22 @@ use crate::runtime::AppState;
 use prax_sqlite::raw::SqliteRawEngine;
 use std::path::Path;
 
+/// Event: how far an add or rescan has got.
+pub const SCAN_PROGRESS: &str = "network:scan-progress";
+
+/// Payload of [`SCAN_PROGRESS`]: `current` of `total` audio files
+/// looked at under the library at `root`.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ScanProgress {
+    pub root: String,
+    pub current: u64,
+    pub total: u64,
+}
+
+/// Bound on reading one file's tags during a scan. A tag read over SMB
+/// takes milliseconds; anything near this is a share that has hung.
+const SCAN_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// A registered library with its current state, for the settings list.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +79,7 @@ pub async fn list_network_libraries(
 pub async fn scan(
     engine: &SqliteRawEngine,
     lib: &NetworkLibrary,
+    on_progress: impl FnMut(u64, u64),
 ) -> Result<AddFolderSummary, String> {
     match network::probe(Path::new(&lib.root)).await {
         Availability::Online => {}
@@ -79,9 +96,19 @@ pub async fn scan(
             ));
         }
     }
-    let mut summary = ingest::add_folder(engine, Path::new(&lib.root))
+    let opts = ingest::FolderScan {
+        probe_timeout: Some(SCAN_PROBE_TIMEOUT),
+        max_consecutive_timeouts: 3,
+    };
+    let mut summary = ingest::add_folder_with(engine, Path::new(&lib.root), &opts, on_progress)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match e {
+            ingest::IngestError::Timeout(what) => format!(
+                "“{}” stopped responding while scanning {what}. Check the connection to the NAS, then Rescan to pick up the rest.",
+                lib.name
+            ),
+            other => other.to_string(),
+        })?;
     // Network tracks are never queued for copy-on-add; the list exists
     // only for callers that copy.
     summary.added_tracks.clear();
@@ -95,25 +122,47 @@ pub async fn add_and_scan(
     engine: &SqliteRawEngine,
     name: Option<&str>,
     root: &str,
+    on_progress: impl FnMut(u64, u64),
 ) -> Result<AddFolderSummary, String> {
     let lib = network::add(engine, name, Path::new(root))
         .await
         .map_err(|e| e.to_string())?;
-    scan(engine, &lib).await
+    scan(engine, &lib, on_progress).await
+}
+
+/// Emits `network:scan-progress` for the library at `root`.
+fn progress_emitter<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    root: String,
+) -> impl FnMut(u64, u64) {
+    move |current, total| {
+        let _ = tauri::Emitter::emit(
+            &app,
+            SCAN_PROGRESS,
+            ScanProgress {
+                root: root.clone(),
+                current,
+                total,
+            },
+        );
+    }
 }
 
 #[tauri::command]
 pub async fn add_network_library(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     name: Option<String>,
     root: String,
 ) -> Result<AddFolderSummary, String> {
-    add_and_scan(&state.db.engine, name.as_deref(), &root).await
+    let progress = progress_emitter(app, root.clone());
+    add_and_scan(&state.db.engine, name.as_deref(), &root, progress).await
 }
 
 /// Pick up files added on the NAS since the last scan.
 #[tauri::command]
 pub async fn rescan_network_library(
+    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     root: String,
 ) -> Result<AddFolderSummary, String> {
@@ -121,9 +170,10 @@ pub async fn rescan_network_library(
     let libs = network::list(engine).await.map_err(|e| e.to_string())?;
     let lib = libs
         .into_iter()
-        .find(|l| l.root == root)
-        .ok_or_else(|| network::NetworkError::NotFound(root).to_string())?;
-    scan(engine, &lib).await
+        .find(|l| network::same_root(&l.root, &root))
+        .ok_or_else(|| network::NetworkError::NotFound(root.clone()).to_string())?;
+    // Keyed by the root the UI sent, which is what it matches on.
+    scan(engine, &lib, progress_emitter(app, root)).await
 }
 
 /// Unregister a library. Its tracks stay in the library.
@@ -150,7 +200,7 @@ mod tests {
         std::fs::create_dir_all(share.join("Artist")).unwrap();
         crate::library::test_support::write_taggable_wav(&share.join("Artist").join("01.wav"));
 
-        let summary = add_and_scan(&db.engine, Some("NAS"), &share.to_string_lossy())
+        let summary = add_and_scan(&db.engine, Some("NAS"), &share.to_string_lossy(), |_, _| {})
             .await
             .unwrap();
         assert_eq!(summary.added, 1);
@@ -171,9 +221,13 @@ mod tests {
         assert_eq!(statuses[0].track_count, 1);
 
         // A second scan finds nothing new.
-        let again = scan(&db.engine, &network::list(&db.engine).await.unwrap()[0])
-            .await
-            .unwrap();
+        let again = scan(
+            &db.engine,
+            &network::list(&db.engine).await.unwrap()[0],
+            |_, _| {},
+        )
+        .await
+        .unwrap();
         assert_eq!((again.added, again.skipped), (0, 1));
     }
 
@@ -184,7 +238,7 @@ mod tests {
         let mount_point = dir.path().join("mnt");
         std::fs::create_dir(&mount_point).unwrap();
 
-        let err = add_and_scan(&db.engine, None, &mount_point.to_string_lossy())
+        let err = add_and_scan(&db.engine, None, &mount_point.to_string_lossy(), |_, _| {})
             .await
             .unwrap_err();
         assert!(err.contains("offline"), "{err}");

@@ -7,6 +7,17 @@ import {
   NetworkLibraryService,
 } from '../../services/network-library.service';
 import { UiService } from '../../services/ui.service';
+import { toErrorMessage } from '../../utils/errors';
+
+/**
+ * Outcome line for one action. `root` is the library it belongs to, or
+ * null for the add form (whose library may not exist yet).
+ */
+interface Outcome {
+  root: string | null;
+  text: string;
+  error: boolean;
+}
 
 @Component({
   selector: 'app-settings-network',
@@ -21,46 +32,78 @@ export class SettingsNetworkComponent implements OnInit {
   /** Folder picked for a new library, before it is added. */
   protected readonly draftRoot = signal<string | null>(null);
   protected readonly draftName = signal('');
-  /** Result line of the last add or rescan, keyed by library root. */
-  protected readonly lastScan = signal<{ root: string; text: string } | null>(null);
+  /** Whether `draftName` still holds the name filled in from the folder. */
+  private nameIsAutomatic = true;
+  /**
+   * Result of the last action, shown inline: the settings sheet covers
+   * the status bar, so errors reported there would go unseen.
+   */
+  protected readonly outcome = signal<Outcome | null>(null);
+  /** False until the first list attempt has finished, either way. */
   protected readonly loaded = signal(false);
+  protected readonly checking = signal(false);
+  protected readonly removing = signal<string | null>(null);
 
   ngOnInit(): void {
     void this.reload();
   }
 
   protected async reload(): Promise<void> {
-    const ok = await this.ui.guard(this.network.refresh());
-    this.loaded.set(ok !== null || this.loaded());
+    this.checking.set(true);
+    try {
+      await this.network.refresh();
+      if (this.outcome()?.error && this.outcome()?.root === null) this.outcome.set(null);
+    } catch (error) {
+      this.outcome.set({ root: null, text: toErrorMessage(error), error: true });
+    } finally {
+      this.checking.set(false);
+      this.loaded.set(true);
+    }
   }
 
   protected async pickFolder(): Promise<void> {
     const picked = await this.ui.pickDirectory();
     if (picked === null) return;
     this.draftRoot.set(picked);
-    if (this.draftName().trim() === '') {
+    if (this.nameIsAutomatic || this.draftName().trim() === '') {
       this.draftName.set(/[^\\/]+(?=[\\/]*$)/.exec(picked)?.[0] ?? '');
+      this.nameIsAutomatic = true;
     }
+  }
+
+  protected editName(name: string): void {
+    this.draftName.set(name);
+    this.nameIsAutomatic = name.trim() === '';
   }
 
   protected async add(): Promise<void> {
     const root = this.draftRoot();
     if (root === null) return;
     const name = this.draftName().trim() || null;
-    const summary = await this.ui.guard(this.network.add(root, name));
-    // A failed scan (an unmounted share) still registers the library,
-    // so the draft is cleared either way unless registering itself was
-    // refused, in which case the list does not contain it.
-    if (summary !== null || this.network.libraries().some((l) => l.root === root)) {
-      this.draftRoot.set(null);
-      this.draftName.set('');
+    this.outcome.set(null);
+    try {
+      const summary = await this.network.add(root, name);
+      this.clearDraft();
+      this.outcome.set({ root, text: describeScan(summary), error: false });
+    } catch (error) {
+      const text = toErrorMessage(error);
+      // A failed scan (an unmounted share) still registers the library:
+      // report it on its row and clear the form. A refused registration
+      // (an overlapping folder) stays in the form to be corrected.
+      const registered = this.network.libraries().some((l) => l.root === root);
+      if (registered) this.clearDraft();
+      this.outcome.set({ root: registered ? root : null, text, error: true });
     }
-    if (summary !== null) this.lastScan.set({ root, text: describeScan(summary) });
   }
 
   protected async rescan(lib: NetworkLibrary): Promise<void> {
-    const summary = await this.ui.guard(this.network.rescan(lib.root));
-    if (summary !== null) this.lastScan.set({ root: lib.root, text: describeScan(summary) });
+    this.outcome.set(null);
+    try {
+      const summary = await this.network.rescan(lib.root);
+      this.outcome.set({ root: lib.root, text: describeScan(summary), error: false });
+    } catch (error) {
+      this.outcome.set({ root: lib.root, text: toErrorMessage(error), error: true });
+    }
   }
 
   protected remove(lib: NetworkLibrary): void {
@@ -75,9 +118,36 @@ export class SettingsNetworkComponent implements OnInit {
       confirmLabel: 'Remove',
       destructive: true,
       onConfirm: async () => {
-        await this.ui.guard(this.network.remove(lib.root));
+        this.removing.set(lib.root);
+        try {
+          await this.network.remove(lib.root);
+          if (this.outcome()?.root === lib.root) this.outcome.set(null);
+        } catch (error) {
+          this.outcome.set({ root: lib.root, text: toErrorMessage(error), error: true });
+        } finally {
+          this.removing.set(null);
+        }
       },
     });
+  }
+
+  /** Whether any action is in flight, which locks the others. */
+  protected busy(): boolean {
+    return this.network.scanning() !== null || this.removing() !== null;
+  }
+
+  /** "Scanning 120 of 4,000…" for the library at `root`, else null. */
+  protected scanStatus(root: string | null): string | null {
+    if (this.network.scanning() === null || this.network.scanning() !== root) return null;
+    const p = this.network.scanProgress();
+    if (p === null) return 'Looking for music… large shares take a while.';
+    return `Scanning ${p.current.toLocaleString()} of ${p.total.toLocaleString()} files…`;
+  }
+
+  /** The outcome line for `root` (null: the add form), if any. */
+  protected outcomeFor(root: string | null): Outcome | null {
+    const o = this.outcome();
+    return o !== null && o.root === root ? o : null;
   }
 
   protected statusLabel(a: NetworkAvailability): string {
@@ -92,6 +162,12 @@ export class SettingsNetworkComponent implements OnInit {
         return 'Not responding';
       }
     }
+  }
+
+  private clearDraft(): void {
+    this.draftRoot.set(null);
+    this.draftName.set('');
+    this.nameIsAutomatic = true;
   }
 }
 

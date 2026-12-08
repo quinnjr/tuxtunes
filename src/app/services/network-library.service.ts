@@ -1,4 +1,5 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, OnDestroy, inject, signal } from '@angular/core';
+import { type UnlistenFn } from '@tauri-apps/api/event';
 import { AddFolderSummary, LibraryService } from './library.service';
 import { TauriService } from './tauri.service';
 
@@ -13,18 +14,53 @@ export interface NetworkLibrary {
   trackCount: number;
 }
 
+/** How far an add or rescan has got (`network:scan-progress`). */
+export interface ScanProgress {
+  root: string;
+  current: number;
+  total: number;
+}
+
 /**
  * Network libraries: folders on a mounted NAS share (SMB, NFS, a drive
  * letter or UNC path) that TuxTunes scans and plays without copying.
  */
 @Injectable({ providedIn: 'root' })
-export class NetworkLibraryService {
+export class NetworkLibraryService implements OnDestroy {
   private readonly tauri = inject(TauriService);
   private readonly library = inject(LibraryService);
 
   readonly libraries = signal<NetworkLibrary[]>([]);
   /** Root of the library being added or rescanned, while it runs. */
   readonly scanning = signal<string | null>(null);
+  /** Progress of the running scan, once the share has been walked. */
+  readonly scanProgress = signal<ScanProgress | null>(null);
+
+  private readonly unlisteners: UnlistenFn[] = [];
+  private destroyed = false;
+
+  constructor() {
+    void this.subscribe().catch((error: unknown) =>
+      console.error('failed to subscribe to network:scan-progress', error),
+    );
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
+  }
+
+  private async subscribe(): Promise<void> {
+    const off = await this.tauri.listen<ScanProgress>('network:scan-progress', (p) => {
+      if (p.root === this.scanning()) this.scanProgress.set(p);
+    });
+    if (this.destroyed) {
+      off();
+      return;
+    }
+    this.unlisteners.push(off);
+  }
 
   /** Re-read the list and re-probe every share. */
   async refresh(): Promise<void> {
@@ -56,22 +92,21 @@ export class NetworkLibraryService {
     run: () => Promise<AddFolderSummary>,
   ): Promise<AddFolderSummary> {
     this.scanning.set(root);
+    this.scanProgress.set(null);
     try {
-      const summary = await run();
-      // The files are in the library whether or not the views manage
-      // to re-read them, so a refresh failure must not turn a
-      // successful scan into an error.
-      await Promise.all([this.library.refreshTracks(), this.library.refreshStats()]).catch(
-        (error: unknown) => console.error('failed to refresh the library after a scan', error),
-      );
-      return summary;
+      return await run();
     } finally {
       this.scanning.set(null);
-      // Registered even when the scan failed (an unmounted share), so
-      // the list changes either way.
-      await this.refresh().catch((error: unknown) =>
-        console.error('failed to refresh network libraries', error),
-      );
+      this.scanProgress.set(null);
+      // Even a failed scan may have added tracks before the share
+      // stopped answering, and a failed add still registers the
+      // library, so the views and the list are re-read either way. A
+      // refresh failure must not turn a successful scan into an error.
+      await Promise.all([
+        this.library.refreshTracks(),
+        this.library.refreshStats(),
+        this.refresh(),
+      ]).catch((error: unknown) => console.error('failed to refresh after a scan', error));
     }
   }
 }

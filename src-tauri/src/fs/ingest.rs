@@ -425,5 +425,4 @@ mod tests {
         assert_eq!(row.file_path, src.display().to_string());
         assert!(row.file_hash.is_none(), "not read back over the network");
     }
-
 }

@@ -133,16 +133,26 @@ async fn verify_network_one(
             tracks::mark_present(engine, row.id).await?;
             stats.verified += 1;
         }
+        // A pass can run for a long time, and a share that unmounts
+        // part-way makes every later file look "not found" (an empty
+        // mount point, or a vanished gvfs directory). Re-probe the root
+        // before believing it, as playback does.
         Presence::Missing => {
-            tracks::mark_missing_source(engine, row.id).await?;
-            stats.missing += 1;
+            let now = network::probe(Path::new(&lib.root)).await;
+            net.availability.insert(lib.root.clone(), now);
+            if now == Availability::Online {
+                tracks::mark_missing_source(engine, row.id).await?;
+                stats.missing += 1;
+            } else {
+                stats.offline += 1;
+            }
         }
-        // The share answered the probe but not this file: most likely
-        // it dropped mid-pass. Treat the rest of it as offline rather
-        // than timing out once per remaining track.
+        // The file check errored or timed out. Re-probe too: a share
+        // that went away is skipped from here on, but one unreadable
+        // file (a permissions quirk on the NAS) only skips itself.
         Presence::Unknown => {
-            net.availability
-                .insert(lib.root.clone(), Availability::NotResponding);
+            let now = network::probe(Path::new(&lib.root)).await;
+            net.availability.insert(lib.root.clone(), now);
             stats.offline += 1;
         }
     }
@@ -349,12 +359,18 @@ mod tests {
         let here_id = insert(&db.engine, "here", &here).await;
         let gone_id = insert(&db.engine, "gone", &gone).await;
         // Flagged during an earlier outage, before this fix.
-        tracks::mark_missing_source(&db.engine, here_id).await.unwrap();
+        tracks::mark_missing_source(&db.engine, here_id)
+            .await
+            .unwrap();
 
         let stats = verify_all(&db.engine, app.handle()).await.unwrap();
         assert_eq!(stats.offline, 2);
         assert_eq!((stats.missing, stats.verified), (0, 0));
-        assert_eq!(row(&db.engine, gone_id).await.1, "ok", "offline is not missing");
+        assert_eq!(
+            row(&db.engine, gone_id).await.1,
+            "ok",
+            "offline is not missing"
+        );
 
         // The share comes back: presence decides, nothing is hashed.
         write_wav(&here, 0x80);
@@ -362,9 +378,51 @@ mod tests {
         assert_eq!(stats.offline, 0);
         assert_eq!(stats.verified, 1);
         assert_eq!(stats.missing, 1);
-        assert_eq!(row(&db.engine, here_id).await.1, "ok", "restored after the outage");
-        assert!(tracks::get(&db.engine, here_id).await.unwrap().file_hash.is_none());
+        assert_eq!(
+            row(&db.engine, here_id).await.1,
+            "ok",
+            "restored after the outage"
+        );
+        assert!(
+            tracks::get(&db.engine, here_id)
+                .await
+                .unwrap()
+                .file_hash
+                .is_none()
+        );
         assert_eq!(row(&db.engine, gone_id).await.1, "missing_source");
     }
 
+    #[tokio::test]
+    async fn a_share_that_unmounts_mid_pass_is_not_flagged_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("t.db")).await.unwrap();
+        let share = dir.path().join("nas");
+        std::fs::create_dir(&share).unwrap();
+        crate::library::network::add(&db.engine, Some("NAS"), &share)
+            .await
+            .unwrap();
+        let first = share.join("01.wav");
+        write_wav(&first, 0x80);
+        insert(&db.engine, "first", &first).await;
+        let later_id = insert(&db.engine, "later", &share.join("02.wav")).await;
+
+        // The pass probes the share while it is up...
+        let mut net = NetworkView {
+            libs: network::list(&db.engine).await.unwrap(),
+            availability: HashMap::new(),
+        };
+        let lib = net.libs[0].clone();
+        assert_eq!(net.availability(&lib).await, Availability::Online);
+        // ...then it unmounts, leaving an empty mount point behind.
+        std::fs::remove_file(&first).unwrap();
+
+        let mut stats = VerifyStats::default();
+        let later = tracks::get(&db.engine, later_id).await.unwrap();
+        verify_network_one(&db.engine, &later, &lib, &mut net, &mut stats)
+            .await
+            .unwrap();
+        assert_eq!((stats.offline, stats.missing), (1, 0));
+        assert_eq!(row(&db.engine, later_id).await.1, "ok");
+    }
 }

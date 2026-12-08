@@ -86,6 +86,16 @@ async fn collect_one(
             return;
         }
     };
+    // Inside a network library, store the spelling the GUI stores (the
+    // folder the user registered, e.g. `Z:\Music` rather than the UNC
+    // path it resolves to), so the two never make duplicate rows.
+    let canon = match tuxtunes::library::network::list(engine).await {
+        Ok(libs) => tuxtunes::library::network::to_library_spelling(&libs, &canon).unwrap_or(canon),
+        Err(e) => {
+            summary.fail(&canon, format!("{e:#}"));
+            return;
+        }
+    };
 
     if canon.is_dir() {
         match lib_ingest::add_folder(engine, &canon).await {

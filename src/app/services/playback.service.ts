@@ -341,6 +341,14 @@ export class PlaybackService implements OnDestroy {
    * Mirror the backend's `missing_source` flag onto the loaded rows so
    * the track list dims the row without a full refetch.
    */
+  /**
+   * Set by `tryPlay` when the last failure was a network library being
+   * offline or not responding, so the skip-walks in `next()` and
+   * `advanceFromQueue()` stop instead of trying every track on the
+   * share.
+   */
+  private haltedOnUnreachableShare = false;
+
   private markMissing(trackId: number, message: string): void {
     if (!message.startsWith('File not found')) return;
     this.library.tracks.update((rows) =>
@@ -442,12 +450,19 @@ export class PlaybackService implements OnDestroy {
    */
   async advanceFromQueue(): Promise<TrackRow | null> {
     this.playSeq++;
+    this.haltedOnUnreachableShare = false;
     for (;;) {
       const q = this.queue();
       if (q.length === 0) return null;
       const [head, ...rest] = q;
       this.queue.set(rest);
       if (await this.tryPlay(head.id)) return head;
+      if (this.haltedOnUnreachableShare) {
+        // The share is down, not the file: keep the track queued so it
+        // plays once the NAS is back.
+        this.queue.update((now) => [head, ...now]);
+        return null;
+      }
     }
   }
 
@@ -556,6 +571,7 @@ export class PlaybackService implements OnDestroy {
   async next(afterId: number | null = this.currentTrackId()): Promise<TrackRow | null> {
     const fromQueue = await this.advanceFromQueue();
     if (fromQueue !== null) return fromQueue;
+    if (this.haltedOnUnreachableShare) return null;
     const seq = this.playSeq;
     const rows = this.library.tracks();
     const start = afterId === null ? -1 : rows.findIndex((t) => t.id === afterId);
@@ -567,6 +583,10 @@ export class PlaybackService implements OnDestroy {
       const started = await this.tryPlay(candidate.id);
       if (seq !== this.playSeq) return null;
       if (started) return candidate;
+      // Every later track on that share would fail the same way, each
+      // after a network timeout, and the walk's own summary would bury
+      // the one message that says what is wrong.
+      if (this.haltedOnUnreachableShare) return null;
       failCount++;
       if (failCount >= 25) {
         this.ui.reportError(`Stopped: ${failCount} tracks in a row could not be played`);
@@ -580,6 +600,7 @@ export class PlaybackService implements OnDestroy {
   private async tryPlay(trackId: number): Promise<boolean> {
     // `loadfile replace` discards whatever the engine had pre-queued.
     this.prefetched = null;
+    this.haltedOnUnreachableShare = false;
     try {
       await this.tauri.invoke<void>('play_track', { trackId });
       this.ui.clearError();
@@ -588,6 +609,7 @@ export class PlaybackService implements OnDestroy {
       const message = toErrorMessage(error);
       this.ui.reportError(message);
       this.markMissing(trackId, message);
+      this.haltedOnUnreachableShare = isNetworkUnreachable(message);
       return false;
     }
   }
@@ -613,4 +635,14 @@ export class PlaybackService implements OnDestroy {
     }
     await this.seek(0);
   }
+}
+
+/**
+ * Whether a `play_track` error means the track's network library is
+ * unreachable (offline or not responding) rather than the file being
+ * gone. Matches the wording of `Reachability::error_message` in
+ * src-tauri/src/library/network.rs.
+ */
+export function isNetworkUnreachable(message: string): boolean {
+  return message.startsWith('The network library ');
 }
