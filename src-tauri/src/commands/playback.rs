@@ -1,6 +1,7 @@
 //! Playback Tauri commands.
 
 use crate::db::tracks;
+use crate::library::network::{self, Reachability};
 use crate::playback::config::TrackAudioFormat;
 use crate::playback::{EngineCommand, EngineError};
 use crate::runtime::AppState;
@@ -18,13 +19,17 @@ pub async fn play_track(state: tauri::State<'_, AppState>, track_id: i64) -> Res
 
     // mpv accepts a nonexistent path at `loadfile` time and only fails
     // asynchronously, which the UI never hears about. Check up front so
-    // the click gets an immediate, specific error and the row is
-    // flagged for the track list.
-    if !std::path::Path::new(&track.file_path).is_file() {
-        if let Err(e) = tracks::mark_missing_source(&state.db.engine, track_id).await {
+    // the click gets an immediate, specific error and a missing file is
+    // flagged for the track list. A track on a network library whose
+    // share is down is *not* flagged: the file is fine, the NAS isn't.
+    let reach = network::check_file(&state.db.engine, &track.file_path).await;
+    if let Some(msg) = reach.error_message(&track.file_path) {
+        if reach == Reachability::Missing
+            && let Err(e) = tracks::mark_missing_source(&state.db.engine, track_id).await
+        {
             log::warn!("mark_missing_source for {track_id} failed: {e}");
         }
-        return Err(format!("File not found: {}", track.file_path));
+        return Err(msg);
     }
 
     // Must be the persisted prefs, not defaults: `build_properties`
@@ -101,8 +106,9 @@ pub async fn prefetch_next(state: tauri::State<'_, AppState>, track_id: i64) -> 
     let track = tracks::get(&state.db.engine, track_id)
         .await
         .map_err(to_string_err)?;
-    if !std::path::Path::new(&track.file_path).is_file() {
-        return Err(format!("File not found: {}", track.file_path));
+    let reach = network::check_file(&state.db.engine, &track.file_path).await;
+    if let Some(msg) = reach.error_message(&track.file_path) {
+        return Err(msg);
     }
     state
         .engine

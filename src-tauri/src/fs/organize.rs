@@ -56,6 +56,14 @@ pub(crate) async fn organize_one<R: Runtime>(
     let scheme = preferences::get_organize_scheme(engine).await?;
 
     let old_path = PathBuf::from(&row.file_path);
+    // Network-library files are laid out by whoever owns the NAS, and
+    // renaming them would also rename them for every other client.
+    if crate::library::network::library_for(engine, &old_path)
+        .await
+        .is_some()
+    {
+        return Ok(());
+    }
     if !old_path.exists() {
         anyhow::bail!("source file missing at {}", old_path.display());
     }

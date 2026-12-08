@@ -126,6 +126,20 @@ pub async fn ingest_one_headless(
     // fs:ingest-complete event fires once per track and carries the
     // managed path, so the UI can track progress without the IPC
     // overhead of per-stage chatter (~150K events on a 51K-track sync).
+
+    // A track on a network library plays where it is: copying it in
+    // would duplicate the NAS onto local disk, and even hashing it would
+    // read every byte back over the wire. Report it as already in place.
+    if crate::library::network::library_for(engine, source_path)
+        .await
+        .is_some()
+    {
+        return Ok(IngestLanded {
+            managed_path: source_path.to_path_buf(),
+            artwork_path: None,
+        });
+    }
+
     let source_hash = tokio::task::spawn_blocking({
         let p = source_path.to_path_buf();
         move || hash::hash_file(&p)
@@ -383,4 +397,33 @@ mod tests {
         assert_eq!(row.import_status, "ok");
         assert!(row.file_hash.is_some());
     }
+
+    #[tokio::test]
+    async fn ingest_one_headless_leaves_network_library_tracks_in_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Db::open(&tmp.path().join("t.db")).await.unwrap();
+        let root = tmp.path().join("managed");
+        crate::db::preferences::set_library_root(&db.engine, &root)
+            .await
+            .unwrap();
+        let share = tmp.path().join("nas");
+        std::fs::create_dir_all(&share).unwrap();
+        crate::library::network::add(&db.engine, None, &share)
+            .await
+            .unwrap();
+        let src = share.join("a_track.wav");
+        write_minimal_wav(&src);
+
+        let id = crate::library::ingest::probe_and_add(&db.engine, &src)
+            .await
+            .unwrap();
+        let landed = ingest_one_headless(&db.engine, id, &src).await.unwrap();
+
+        assert_eq!(landed.managed_path, src);
+        assert!(!root.exists(), "nothing copied into the managed folder");
+        let row = crate::db::tracks::get(&db.engine, id).await.unwrap();
+        assert_eq!(row.file_path, src.display().to_string());
+        assert!(row.file_hash.is_none(), "not read back over the network");
+    }
+
 }

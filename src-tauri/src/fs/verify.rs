@@ -1,10 +1,18 @@
 //! "Verify Library" walk. Re-hashes every managed track, flags
 //! mismatches as `missing_source`, refreshes `verified_at` for all.
+//!
+//! Tracks in a network library are handled differently (see
+//! [`crate::library::network`]): while their share is offline they are
+//! skipped and counted, never flagged; while it is online they get a
+//! presence check rather than a re-hash, so Verify does not read the
+//! whole NAS back over the network.
 
 use crate::db::tracks::{self, TrackRow};
 use crate::fs::events::{VERIFY_COMPLETE, VERIFY_PROGRESS, VerifyComplete, VerifyProgress};
 use crate::fs::hash;
+use crate::library::network::{self, Availability, NetworkLibrary, Presence};
 use prax_sqlite::raw::SqliteRawEngine;
+use std::collections::HashMap;
 use std::path::Path;
 use tauri::{AppHandle, Emitter, Runtime};
 
@@ -19,6 +27,33 @@ pub struct VerifyStats {
     /// Entries whose ` N`-suffixed file was gone but whose base file
     /// existed and was unclaimed, now pointed at that file.
     pub relinked: u64,
+    /// Network-library tracks skipped because their share was offline
+    /// or not responding. Left exactly as they were.
+    pub offline: u64,
+}
+
+/// Per-pass view of the network libraries: the list, and each root's
+/// availability, probed once the first time a track needs it.
+struct NetworkView {
+    libs: Vec<NetworkLibrary>,
+    availability: HashMap<String, Availability>,
+}
+
+impl NetworkView {
+    async fn availability(&mut self, lib: &NetworkLibrary) -> Availability {
+        if let Some(a) = self.availability.get(&lib.root) {
+            return *a;
+        }
+        let a = network::probe(Path::new(&lib.root)).await;
+        if a != Availability::Online {
+            log::info!(
+                "verify: network library {:?} is {a:?}; skipping its tracks",
+                lib.name
+            );
+        }
+        self.availability.insert(lib.root.clone(), a);
+        a
+    }
 }
 
 pub async fn verify_all<R: Runtime>(
@@ -33,6 +68,10 @@ pub async fn verify_all<R: Runtime>(
     let mut stats = VerifyStats {
         total,
         ..Default::default()
+    };
+    let mut net = NetworkView {
+        libs: network::list(engine).await?,
+        availability: HashMap::new(),
     };
     let mut offset = 0i64;
     loop {
@@ -51,7 +90,11 @@ pub async fn verify_all<R: Runtime>(
                     },
                 );
             }
-            verify_one(engine, row, &mut stats).await?;
+            let lib = network::find(&net.libs, Path::new(&row.file_path)).cloned();
+            match lib {
+                Some(lib) => verify_network_one(engine, row, &lib, &mut net, &mut stats).await?,
+                None => verify_one(engine, row, &mut stats).await?,
+            }
         }
         offset += batch.len() as i64;
     }
@@ -64,9 +107,46 @@ pub async fn verify_all<R: Runtime>(
             missing: stats.missing,
             mismatched: stats.mismatched,
             relinked: stats.relinked,
+            offline: stats.offline,
         },
     );
     Ok(stats)
+}
+
+/// Verify a track inside a network library: skip it while the share
+/// is down, otherwise confirm the file is there. A track found again
+/// after an outage (or flagged before its library was registered) is
+/// marked healthy.
+async fn verify_network_one(
+    engine: &SqliteRawEngine,
+    row: &TrackRow,
+    lib: &NetworkLibrary,
+    net: &mut NetworkView,
+    stats: &mut VerifyStats,
+) -> Result<(), anyhow::Error> {
+    if net.availability(lib).await != Availability::Online {
+        stats.offline += 1;
+        return Ok(());
+    }
+    match network::presence(Path::new(&row.file_path), network::FILE_TIMEOUT).await {
+        Presence::Present => {
+            tracks::mark_present(engine, row.id).await?;
+            stats.verified += 1;
+        }
+        Presence::Missing => {
+            tracks::mark_missing_source(engine, row.id).await?;
+            stats.missing += 1;
+        }
+        // The share answered the probe but not this file: most likely
+        // it dropped mid-pass. Treat the rest of it as offline rather
+        // than timing out once per remaining track.
+        Presence::Unknown => {
+            net.availability
+                .insert(lib.root.clone(), Availability::NotResponding);
+            stats.offline += 1;
+        }
+    }
+    Ok(())
 }
 
 async fn verify_one(
@@ -251,4 +331,40 @@ mod tests {
         assert_eq!(st, "missing_source");
         assert!(p.ends_with("Sum 41.wav"), "path left alone: {p}");
     }
+
+    #[tokio::test]
+    async fn network_tracks_are_skipped_while_offline_and_checked_for_presence_when_online() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("t.db")).await.unwrap();
+        let app = tauri::test::mock_app();
+
+        // An empty mount point: the share is not mounted.
+        let share = dir.path().join("nas");
+        std::fs::create_dir(&share).unwrap();
+        crate::library::network::add(&db.engine, Some("NAS"), &share)
+            .await
+            .unwrap();
+        let here = share.join("01 Here.wav");
+        let gone = share.join("02 Gone.wav");
+        let here_id = insert(&db.engine, "here", &here).await;
+        let gone_id = insert(&db.engine, "gone", &gone).await;
+        // Flagged during an earlier outage, before this fix.
+        tracks::mark_missing_source(&db.engine, here_id).await.unwrap();
+
+        let stats = verify_all(&db.engine, app.handle()).await.unwrap();
+        assert_eq!(stats.offline, 2);
+        assert_eq!((stats.missing, stats.verified), (0, 0));
+        assert_eq!(row(&db.engine, gone_id).await.1, "ok", "offline is not missing");
+
+        // The share comes back: presence decides, nothing is hashed.
+        write_wav(&here, 0x80);
+        let stats = verify_all(&db.engine, app.handle()).await.unwrap();
+        assert_eq!(stats.offline, 0);
+        assert_eq!(stats.verified, 1);
+        assert_eq!(stats.missing, 1);
+        assert_eq!(row(&db.engine, here_id).await.1, "ok", "restored after the outage");
+        assert!(tracks::get(&db.engine, here_id).await.unwrap().file_hash.is_none());
+        assert_eq!(row(&db.engine, gone_id).await.1, "missing_source");
+    }
+
 }

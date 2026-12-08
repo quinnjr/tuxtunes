@@ -2,6 +2,7 @@ pub mod audio;
 pub mod convert;
 pub mod device;
 pub mod library;
+pub mod network;
 pub mod playback;
 pub mod playlists;
 pub mod preferences;
