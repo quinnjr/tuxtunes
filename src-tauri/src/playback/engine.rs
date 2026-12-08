@@ -254,6 +254,17 @@ fn init_mpv(initial_volume: Option<u8>) -> Result<Mpv, libmpv2::Error> {
             ("keep-open", "no"),
             // Stay alive between files instead of terminating the core.
             ("idle", "yes"),
+            // Read ahead into memory. mpv's default (`cache=auto`) only
+            // caches what it recognizes as a network stream, and a
+            // track on a mounted NAS share looks like a local file, so
+            // without this a Wi-Fi hiccup or a NAS spinning a disk up
+            // stalls playback mid-song. 64 MiB holds most whole tracks,
+            // lossless included, so the share only has to keep up with
+            // the read-ahead, not with real time. For local files this
+            // costs some RAM and nothing else.
+            ("cache", "yes"),
+            ("demuxer-max-bytes", "64MiB"),
+            ("demuxer-max-back-bytes", "16MiB"),
         ] {
             if let Err(e) = init.set_property(name, value) {
                 log::warn!("mpv init: skipping {name}={value}: {e}");

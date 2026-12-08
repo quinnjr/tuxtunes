@@ -59,6 +59,7 @@ pub async fn consolidate_all<R: Runtime>(
 
     let root = preferences::get_library_root(engine).await?;
     let scheme = preferences::get_organize_scheme(engine).await?;
+    let network = crate::library::network::list(engine).await?;
 
     let mut stats = ConsolidateStats {
         total,
@@ -79,6 +80,13 @@ pub async fn consolidate_all<R: Runtime>(
         // a metadata edit mid-walk should be reflected in the path we
         // render, and a row deleted in the meantime is simply skipped.
         match tracks::get(engine, id).await {
+            // Network-library tracks stay where they are; they count as
+            // in place without a `stat` that could hang on a dead mount.
+            Ok(row)
+                if crate::library::network::find(&network, Path::new(&row.file_path)).is_some() =>
+            {
+                stats.in_place += 1
+            }
             Ok(row) => consolidate_one(engine, app, &row, &root, &scheme, &mut stats).await,
             Err(_) => stats.total -= 1,
         }

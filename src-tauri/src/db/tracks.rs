@@ -710,6 +710,49 @@ pub async fn mark_missing_source(
         .map_err(|e| TracksError::Query(anyhow::Error::from(e)))
 }
 
+/// Record that a track's file was found where the row says. Clears a
+/// `missing_source` flag (a network share that came back, or a track
+/// flagged before its library was registered); a `failed` import stays
+/// failed. Bumps `verified_at`.
+pub async fn mark_present(engine: &SqliteRawEngine, local_id: i64) -> Result<(), TracksError> {
+    use prax_query::filter::FilterValue as FV;
+    let sql = "UPDATE tracks SET import_status = CASE import_status \
+               WHEN 'missing_source' THEN 'ok' ELSE import_status END, \
+               verified_at = CURRENT_TIMESTAMP WHERE id = ?";
+    engine
+        .raw_sql_execute(sql, &[FV::Int(local_id)])
+        .await
+        .map(|_| ())
+        .map_err(|e| TracksError::Query(anyhow::Error::from(e)))
+}
+
+/// Number of tracks whose `file_path` lies under `root` (the folder
+/// itself excluded). Matched on the string prefix `root` + separator,
+/// case-insensitively on Windows, the way
+/// [`crate::library::network::is_under`] matches.
+pub async fn count_under_root(engine: &SqliteRawEngine, root: &str) -> Result<i64, TracksError> {
+    use prax_query::filter::FilterValue as FV;
+    let sep = std::path::MAIN_SEPARATOR;
+    let trimmed = root.trim_end_matches(['/', std::path::MAIN_SEPARATOR]);
+    let prefix = format!("{trimmed}{sep}");
+    let (prefix, sql) = if cfg!(windows) {
+        (
+            prefix.replace('/', "\\"),
+            "SELECT COUNT(*) FROM tracks \
+         WHERE lower(substr(replace(file_path, '/', '\\'), 1, length(?1))) = lower(?1)",
+        )
+    } else {
+        (
+            prefix,
+            "SELECT COUNT(*) FROM tracks WHERE substr(file_path, 1, length(?1)) = ?1",
+        )
+    };
+    engine
+        .raw_sql_scalar(sql, &[FV::String(prefix)])
+        .await
+        .map_err(|e| TracksError::Query(anyhow::Error::from(e)))
+}
+
 /// Point a track at a different file (the recovered base file for an
 /// iTunes ` N` collision-suffix entry) and mark it healthy again.
 /// Fails on the `file_path` UNIQUE constraint if another row already

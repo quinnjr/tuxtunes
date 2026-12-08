@@ -86,6 +86,16 @@ async fn collect_one(
             return;
         }
     };
+    // Inside a network library, store the spelling the GUI stores (the
+    // folder the user registered, e.g. `Z:\Music` rather than the UNC
+    // path it resolves to), so the two never make duplicate rows.
+    let canon = match tuxtunes::library::network::list(engine).await {
+        Ok(libs) => tuxtunes::library::network::to_library_spelling(&libs, &canon).unwrap_or(canon),
+        Err(e) => {
+            summary.fail(&canon, format!("{e:#}"));
+            return;
+        }
+    };
 
     if canon.is_dir() {
         match lib_ingest::add_folder(engine, &canon).await {
@@ -141,6 +151,13 @@ async fn pending_recopy(
         return Ok(None);
     };
     let row = tuxtunes::db::tracks::get(engine, id).await?;
+    // A network-library track is meant to stay where it is: already done.
+    if tuxtunes::library::network::library_for(engine, Path::new(&row.file_path))
+        .await
+        .is_some()
+    {
+        return Ok(None);
+    }
     let root = tuxtunes::db::preferences::get_library_root(engine).await?;
     if tuxtunes::fs::path::is_under(&root, Path::new(&row.file_path)) {
         return Ok(None);
@@ -226,6 +243,28 @@ mod tests {
         assert_eq!(rows.len(), 2);
         let prefix = root.display().to_string();
         assert!(rows.iter().all(|r| r.file_path.starts_with(&prefix)));
+    }
+
+    #[tokio::test]
+    async fn importing_network_library_tracks_again_counts_them_as_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (db, root) = test_db(tmp.path()).await;
+        let share = tmp.path().join("nas");
+        std::fs::create_dir_all(&share).unwrap();
+        write_minimal_wav(&share.join("a.wav"));
+        tuxtunes::library::network::add(&db.engine, Some("NAS"), &share)
+            .await
+            .unwrap();
+
+        let first = run_import(&db, std::slice::from_ref(&share)).await.unwrap();
+        assert_eq!((first.added, first.skipped), (1, 0));
+        // A second run, by folder and by file, finds it done: nothing to
+        // re-copy, and nothing silently left out of the counts.
+        let folder = run_import(&db, std::slice::from_ref(&share)).await.unwrap();
+        assert_eq!((folder.added, folder.skipped), (0, 1));
+        let file = run_import(&db, &[share.join("a.wav")]).await.unwrap();
+        assert_eq!((file.added, file.skipped), (0, 1));
+        assert!(!root.exists() || std::fs::read_dir(&root).unwrap().next().is_none());
     }
 
     #[tokio::test]

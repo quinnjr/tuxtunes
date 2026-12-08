@@ -24,6 +24,9 @@ pub enum IngestError {
     #[error("path has no file name or stem: {0}")]
     NoFileName(String),
 
+    #[error("timed out reading {0}")]
+    Timeout(String),
+
     #[error("db error: {0}")]
     Db(#[source] anyhow::Error),
 }
@@ -112,10 +115,27 @@ pub(crate) fn probe_numbers(path: &Path) -> Result<(Option<i64>, Option<i64>), I
 }
 
 pub async fn probe_and_add(engine: &SqliteRawEngine, path: &Path) -> Result<i64, IngestError> {
+    probe_and_add_within(engine, path, None).await
+}
+
+/// [`probe_and_add`] with the tag read bounded by `timeout`. Only the
+/// read is bounded, never the insert, so a timeout cannot leave a
+/// half-known row behind. A timed-out read leaves its blocking thread
+/// parked until the filesystem answers.
+async fn probe_and_add_within(
+    engine: &SqliteRawEngine,
+    path: &Path,
+    timeout: Option<std::time::Duration>,
+) -> Result<i64, IngestError> {
     let owned_path = path.to_path_buf();
-    let probed = tokio::task::spawn_blocking(move || probe_blocking(&owned_path))
-        .await
-        .map_err(|e| IngestError::Db(anyhow::Error::from(e)))??;
+    let read = tokio::task::spawn_blocking(move || probe_blocking(&owned_path));
+    let joined = match timeout {
+        Some(t) => tokio::time::timeout(t, read)
+            .await
+            .map_err(|_| IngestError::Timeout(path.display().to_string()))?,
+        None => read.await,
+    };
+    let probed = joined.map_err(|e| IngestError::Db(anyhow::Error::from(e)))??;
 
     let title = probed.title.clone().or_else(|| {
         path.file_stem()
@@ -330,6 +350,12 @@ pub async fn pending_copies(
     let root = crate::db::preferences::get_library_root(engine)
         .await
         .map_err(|e| IngestError::Db(anyhow::Error::from(e)))?;
+    // Network-library rows are in place by design, never pending. Checked
+    // first, so their paths are not canonicalized (a `stat` each, over
+    // the network, possibly against a hung share).
+    let network = crate::library::network::list(engine)
+        .await
+        .map_err(|e| IngestError::Db(anyhow::Error::from(e)))?;
     let prefix = format!("{}%", dir.display());
     let rows = engine
         .raw_sql_query(
@@ -345,6 +371,9 @@ pub async fn pending_copies(
             let json = row.into_json();
             let id = json.get("id").and_then(|v| v.as_i64())?;
             let file_path = json.get("file_path").and_then(|v| v.as_str())?;
+            if crate::library::network::find(&network, Path::new(file_path)).is_some() {
+                return None;
+            }
             (!crate::fs::path::is_under(&root, Path::new(file_path)))
                 .then(|| (id, std::path::PathBuf::from(file_path)))
         })
@@ -357,6 +386,33 @@ pub async fn add_folder(
     engine: &SqliteRawEngine,
     dir: &Path,
 ) -> Result<AddFolderSummary, IngestError> {
+    add_folder_with(engine, dir, &FolderScan::default(), |_, _| {}).await
+}
+
+/// How [`add_folder_with`] treats slow files.
+#[derive(Debug, Clone, Default)]
+pub struct FolderScan {
+    /// Bound on reading one file's tags. `None` waits as long as it
+    /// takes (local disks).
+    pub probe_timeout: Option<std::time::Duration>,
+    /// Stop the scan after this many timeouts in a row: the folder has
+    /// stopped answering, and waiting out every remaining file would
+    /// take forever. Ignored without `probe_timeout`.
+    pub max_consecutive_timeouts: u32,
+}
+
+/// Files between progress callbacks.
+const SCAN_PROGRESS_EVERY: u64 = 25;
+
+/// [`add_folder`] with per-file timeouts and progress. `on_progress`
+/// gets `(files looked at, files found)`, first once the folder has
+/// been walked, then every few files and at the end.
+pub async fn add_folder_with(
+    engine: &SqliteRawEngine,
+    dir: &Path,
+    scan: &FolderScan,
+    mut on_progress: impl FnMut(u64, u64),
+) -> Result<AddFolderSummary, IngestError> {
     let files = tokio::task::spawn_blocking({
         let d = dir.to_path_buf();
         move || collect_audio_files(&d)
@@ -366,21 +422,41 @@ pub async fn add_folder(
 
     let known = known_paths(engine, dir).await?;
 
+    let total = files.len() as u64;
+    on_progress(0, total);
     let mut summary = AddFolderSummary::default();
-    for path in files {
+    let mut timeouts_in_a_row = 0u32;
+    for (seen, path) in files.into_iter().enumerate() {
+        if seen > 0 && (seen as u64).is_multiple_of(SCAN_PROGRESS_EVERY) {
+            on_progress(seen as u64, total);
+        }
         let path_str = path.to_string_lossy().into_owned();
         if known.contains(&path_str) {
             summary.skipped += 1;
             continue;
         }
-        match probe_and_add(engine, &path).await {
+        match probe_and_add_within(engine, &path, scan.probe_timeout).await {
             Ok(id) => {
+                timeouts_in_a_row = 0;
                 summary.added += 1;
                 summary.added_tracks.push((id, path));
             }
             Err(IngestError::Probe { path, source }) => {
+                timeouts_in_a_row = 0;
                 log::warn!("add_folder: skipping {path}: {source}");
                 summary.failed.push(path);
+            }
+            Err(IngestError::Timeout(path)) => {
+                log::warn!("add_folder: timed out reading {path}");
+                summary.failed.push(path);
+                timeouts_in_a_row += 1;
+                if timeouts_in_a_row >= scan.max_consecutive_timeouts.max(1) {
+                    return Err(IngestError::Timeout(format!(
+                        "{} (the folder stopped responding after {} files were added)",
+                        dir.display(),
+                        summary.added
+                    )));
+                }
             }
             // A database error is not per-file — the next insert would
             // almost certainly hit it too. Stop the walk, but return
@@ -395,6 +471,7 @@ pub async fn add_folder(
             }
         }
     }
+    on_progress(total, total);
     Ok(summary)
 }
 

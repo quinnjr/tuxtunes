@@ -60,7 +60,8 @@ export function defaultDescending(key: PlaylistAlbumSortKey): boolean {
 }
 
 /** The sections of the Settings sheet. */
-export type SettingsTab = 'playback' | 'convert' | 'releases' | 'sync' | 'maintenance' | 'about';
+export type SettingsTab =
+  'playback' | 'convert' | 'releases' | 'sync' | 'network' | 'maintenance' | 'about';
 
 /** Whether the column browser and search box apply to `view`. */
 export function filtersLibrary(view: LibraryView): boolean {
