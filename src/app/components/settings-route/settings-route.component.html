@@ -121,6 +121,9 @@
               }
             </section>
           }
+          @case ('network') {
+            <app-settings-network class="block" />
+          }
           @case ('maintenance') {
             <section class="flex flex-col gap-4">
               <h2 class="text-body font-semibold uppercase tracking-wide text-text-muted">
@@ -144,6 +147,8 @@
                 <h3 class="mb-1 text-body font-medium text-text-primary">Verify library</h3>
                 <p class="mb-3 text-footnote text-text-muted">
                   Re-hashes every track file and flags mismatches. Long-running on large libraries.
+                  Tracks on a network library are only checked for presence, and skipped while their
+                  share is offline.
                 </p>
                 <div class="flex items-center gap-3">
                   <button

@@ -18,6 +18,7 @@ import { ModalSheetDirective } from '../../directives/modal-sheet.directive';
 import { RovingFocusDirective } from '../../directives/roving-focus.directive';
 import { SettingsAudioComponent } from '../settings-audio/settings-audio.component';
 import { SettingsConvertComponent } from '../settings-convert/settings-convert.component';
+import { SettingsNetworkComponent } from '../settings-network/settings-network.component';
 import { SettingsReleasesComponent } from '../settings-releases/settings-releases.component';
 
 @Component({
@@ -26,6 +27,7 @@ import { SettingsReleasesComponent } from '../settings-releases/settings-release
     SettingsAudioComponent,
     SettingsConvertComponent,
     SettingsReleasesComponent,
+    SettingsNetworkComponent,
     ModalSheetDirective,
     FaIconComponent,
     RovingFocusDirective,
@@ -46,6 +48,7 @@ export class SettingsRouteComponent implements OnDestroy {
     { id: 'convert', label: 'Conversion' },
     { id: 'releases', label: 'New Releases' },
     { id: 'sync', label: 'Sync Sources' },
+    { id: 'network', label: 'Network Libraries' },
     { id: 'maintenance', label: 'Library Maintenance' },
     { id: 'about', label: 'About' },
   ] as const;

@@ -33,6 +33,13 @@ library that keeps working after iTunes is gone.
   filesystem, with relink and verify passes for anything that moved.
 - Tag reading via [`lofty`](https://crates.io/crates/lofty), embedded + folder artwork
   extraction, and content hashing for duplicate and move detection.
+- **Network libraries**: play music straight from a NAS. Mount the share (SMB/NFS, a gvfs
+  mount, a drive letter or UNC path) and add the folder in Settings → Network Libraries.
+  Tracks are added in place and never copied, moved or renamed. While the share is offline
+  they stay in the library instead of being flagged missing, and every check against the
+  mount is time-limited so a hung NFS server cannot freeze the app. Verify only checks that
+  these files are present instead of re-hashing the NAS, and mpv reads ahead into a 64 MiB
+  cache so playback rides out network hiccups.
 - Optional **managed library**: files are organized on disk from a template scheme —
   `{album_artist}/{album}/{disc:02}-{track:02} - {title}.{ext}` by default — and re-filed
   automatically when metadata changes (`keep_organized`).

@@ -52,7 +52,7 @@ describe('SettingsRouteComponent', () => {
       expect(tablist.getAttribute('aria-label')).toBe('Settings sections');
 
       const tabs = [...tablist.querySelectorAll<HTMLElement>('[role="tab"]')];
-      expect(tabs).toHaveLength(6);
+      expect(tabs).toHaveLength(7);
       const selected = tabs.filter((t) => t.getAttribute('aria-selected') === 'true');
       expect(selected).toHaveLength(1);
       expect(selected[0].textContent?.trim()).toBe('Playback');

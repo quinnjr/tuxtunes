@@ -1,0 +1,109 @@
+<section class="flex flex-col gap-4">
+  <div>
+    <h2 class="mb-1 text-body font-semibold uppercase tracking-wide text-text-muted">
+      Network Libraries
+    </h2>
+    <p class="text-footnote text-text-muted">
+      Play music straight from a NAS. Mount the share first (SMB or NFS, a drive letter, or a
+      network path), then add the folder here. Its tracks are added to your library in place:
+      nothing is copied, moved or renamed on the share. While the share is offline its tracks stay
+      in the library, and playing one tells you the NAS is unreachable.
+    </p>
+  </div>
+
+  <div class="flex flex-col gap-3 rounded-lg border border-border bg-bg-surface p-4">
+    <h3 class="text-body font-medium text-text-primary">Add a network library</h3>
+    <div class="flex items-center gap-2">
+      <span
+        class="flex-1 truncate rounded-md border border-border bg-bg-primary px-2 py-1.5 tnum text-footnote text-text-primary"
+        data-testid="network-draft-root"
+      >
+        {{ draftRoot() ?? 'No folder chosen' }}
+      </span>
+      <button type="button" (click)="pickFolder()" class="mac-btn h-8 px-3 bg-bg-elevated">
+        Choose Folder…
+      </button>
+    </div>
+    <label class="flex items-center gap-3 text-body text-text-primary">
+      <span class="w-16 shrink-0">Name</span>
+      <input
+        type="text"
+        spellcheck="false"
+        autocomplete="off"
+        placeholder="NAS"
+        class="flex-1 rounded-md border border-border bg-bg-primary px-2 py-1.5 text-footnote text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        [ngModel]="draftName()"
+        (ngModelChange)="draftName.set($event)"
+      />
+    </label>
+    <div class="flex items-center gap-3">
+      <button
+        type="button"
+        (click)="add()"
+        [disabled]="draftRoot() === null || network.scanning() !== null"
+        class="rounded-md bg-accent-strong px-3 py-1.5 text-body font-medium text-white hover:bg-accent-strong-hover disabled:opacity-50"
+      >
+        Add and Scan
+      </button>
+      @if (network.scanning() !== null && network.scanning() === draftRoot()) {
+        <span class="text-footnote text-text-muted">Scanning… large shares take a while.</span>
+      }
+    </div>
+  </div>
+
+  @if (loaded() && network.libraries().length === 0) {
+    <p class="text-body text-text-muted">No network libraries yet.</p>
+  } @else if (network.libraries().length > 0) {
+    <ul class="overflow-hidden rounded-lg border border-border bg-bg-surface">
+      @for (lib of network.libraries(); track lib.root; let last = $last) {
+        <li
+          [class]="'flex items-center gap-3 px-4 py-3 ' + (last ? '' : 'hairline-b')"
+          data-testid="network-library"
+        >
+          <span
+            [class]="
+              'h-2 w-2 shrink-0 rounded-full ' +
+              (lib.availability === 'online' ? 'bg-text-secondary' : 'bg-accent')
+            "
+            aria-hidden="true"
+          ></span>
+          <div class="flex min-w-0 flex-1 flex-col">
+            <span class="text-body text-text-primary">{{ lib.name }}</span>
+            <span class="truncate text-caption text-text-muted">{{ lib.root }}</span>
+            <span class="text-caption2 tnum text-text-muted">
+              {{ statusLabel(lib.availability) }} · {{ lib.trackCount.toLocaleString() }} track{{
+                lib.trackCount === 1 ? '' : 's'
+              }}
+            </span>
+            @if (network.scanning() === lib.root) {
+              <span class="text-caption text-text-muted">Scanning…</span>
+            } @else if (lastScan()?.root === lib.root) {
+              <span class="text-caption text-accent-text">{{ lastScan()?.text }}</span>
+            }
+          </div>
+          <button
+            type="button"
+            (click)="rescan(lib)"
+            [disabled]="network.scanning() !== null || lib.availability !== 'online'"
+            class="mac-btn h-7 px-3 border border-border hover:border-border-strong disabled:opacity-50"
+          >
+            Rescan
+          </button>
+          <button
+            type="button"
+            (click)="remove(lib)"
+            [disabled]="network.scanning() !== null"
+            class="mac-btn h-7 px-3 border border-border hover:border-border-strong disabled:opacity-50"
+          >
+            Remove
+          </button>
+        </li>
+      }
+    </ul>
+    <div>
+      <button type="button" (click)="reload()" class="mac-btn h-7 px-3 bg-bg-elevated">
+        Check Connections
+      </button>
+    </div>
+  }
+</section>
