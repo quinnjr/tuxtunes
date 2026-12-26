@@ -143,7 +143,7 @@ export class SettingsNetworkComponent implements OnInit {
   /** The outcome line for `root` (null: the add form), if any. */
   protected outcomeFor(root: string | null): NetworkOutcome | null {
     const o = this.outcome();
-    return o !== null && o.root === root ? o : null;
+    return o?.root === root ? o : null;
   }
 
   protected statusLabel(a: NetworkAvailability): string {

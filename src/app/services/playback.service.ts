@@ -316,7 +316,7 @@ export class PlaybackService implements OnDestroy {
     const fromLibrary = this.library.tracksById().get(id)?.artworkPath ?? null;
     if (fromLibrary !== null) return fromLibrary;
     const resolved = this.resolvedArtwork();
-    return resolved !== null && resolved.id === id ? resolved.path : null;
+    return resolved?.id === id ? resolved.path : null;
   }
 
   /**
@@ -328,7 +328,7 @@ export class PlaybackService implements OnDestroy {
     const row = this.library.tracksById().get(trackId);
     if (row?.artworkPath) return;
     const cached = this.resolvedArtwork();
-    if (cached !== null && cached.id === trackId) return;
+    if (cached?.id === trackId) return;
     try {
       const path = await this.library.resolveTrackArtwork(trackId);
       if (path !== null) this.resolvedArtwork.set({ id: trackId, path });

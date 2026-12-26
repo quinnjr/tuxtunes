@@ -83,7 +83,7 @@ export class AlbumGridViewComponent implements OnInit {
 
   protected isExpanded(a: AlbumSummary): boolean {
     const e = this.expanded();
-    return e !== null && e.albumArtist === a.albumArtist && e.album === a.album;
+    return e?.albumArtist === a.albumArtist && e.album === a.album;
   }
 
   protected async toggle(a: AlbumSummary): Promise<void> {
