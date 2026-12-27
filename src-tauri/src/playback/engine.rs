@@ -24,10 +24,8 @@ use tokio::sync::mpsc;
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
     /// mpv init failed; the inner string is `libmpv2::Error`'s Display
-    /// formatting. We store a String rather than the original Error
-    /// because `libmpv2::Error::Loadfile` holds an `Rc<Error>` and is
-    /// therefore not `Send`, which breaks passing the failure out of the
-    /// engine thread.
+    /// formatting. We store a String rather than the original Error to
+    /// keep libmpv2's error type out of this module's public API.
     #[error("mpv init failed: {0}")]
     Init(String),
 
@@ -106,11 +104,9 @@ impl PlaybackEngine {
         let devices = Arc::new(Mutex::new(Vec::new()));
         let devices_shared = Arc::clone(&devices);
 
-        // Init must happen on the thread that owns the Mpv so wait_event can
-        // hold &mut Mpv without Send/Sync shenanigans. Use a oneshot channel
-        // to surface the init result to the spawn() caller. We carry the
-        // error as a String because libmpv2::Error holds Rc inside some
-        // variants and isn't Send.
+        // Init happens on the thread that owns the Mpv, so the handle never
+        // crosses threads. Use a oneshot channel to surface the init result
+        // to the spawn() caller, with the error already formatted.
         let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
 
         let thread = thread::Builder::new()
@@ -124,7 +120,7 @@ impl PlaybackEngine {
                 unsafe {
                     libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
                 }
-                let mut mpv = match init_mpv(initial_volume) {
+                let mpv = match init_mpv(initial_volume) {
                     Ok(m) => {
                         let _ = init_tx.send(Ok(()));
                         m
@@ -156,10 +152,9 @@ impl PlaybackEngine {
                         handle_command(&mpv, cmd, &mut state, &app, &track_tx);
                     }
 
-                    // `FileLoaded` is deferred out of the match because
-                    // `wait_event` holds `&mut mpv` for as long as the
-                    // borrowed `Event` lives, and the handler needs a
-                    // `mpv.get_property` read of `pause`.
+                    // `FileLoaded` is deferred out of the match so the
+                    // event borrowed from `wait_event` is gone before its
+                    // handler reads `pause` and re-asserts the volume.
                     let mut file_loaded = false;
                     if let Some(res) = mpv.wait_event(0.05) {
                         match res {
