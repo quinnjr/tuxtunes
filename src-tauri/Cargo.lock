@@ -766,6 +766,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "convert_case"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9"
+dependencies = [
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "cookie"
 version = "0.18.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3536,13 +3545,28 @@ version = "0.12.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a9df44f154262bc179f436f643eb79fff84294a906e931645eebcba0f7e89f9"
 dependencies = [
- "convert_case",
- "prax-schema",
+ "convert_case 0.6.0",
+ "prax-schema 0.12.7",
  "proc-macro2",
  "quote",
  "strsim",
  "syn 2.0.119",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "prax-codegen"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e3d47afafa4d371127fd5dd7f2aaec5ce8099f5a4605439718d09da69b367f5"
+dependencies = [
+ "convert_case 0.10.0",
+ "prax-schema 0.18.1",
+ "proc-macro2",
+ "quote",
+ "strsim",
+ "syn 2.0.119",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -3554,7 +3578,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "hex",
- "prax-schema",
+ "prax-schema 0.12.7",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3570,10 +3594,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02cde47f5149f7e3dda599a98aa8384c61aef7d049e54fd1f28d11089034b180"
 dependencies = [
  "pastey",
- "prax-codegen",
+ "prax-codegen 0.12.7",
  "prax-postgres",
  "prax-query",
- "prax-schema",
+ "prax-schema 0.12.7",
  "prax-sqlite",
 ]
 
@@ -3648,6 +3672,26 @@ dependencies = [
  "smol_str",
  "thiserror 2.0.24",
  "toml 0.9.12+spec-1.1.0",
+ "tracing",
+ "walkdir",
+]
+
+[[package]]
+name = "prax-schema"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25a8735d4ea5e01a43cd18511aa134ec41a62636f21c80fc82a6e9eed2ec57be"
+dependencies = [
+ "indexmap 2.15.0",
+ "miette",
+ "parking_lot",
+ "pest",
+ "pest_derive",
+ "regex-lite",
+ "serde",
+ "smol_str",
+ "thiserror 2.0.24",
+ "toml 1.2.3+spec-1.1.0",
  "tracing",
  "walkdir",
 ]
@@ -5501,11 +5545,11 @@ dependencies = [
  "notify-rust",
  "percent-encoding",
  "plist",
- "prax-codegen",
+ "prax-codegen 0.18.1",
  "prax-migrate",
  "prax-orm",
  "prax-query",
- "prax-schema",
+ "prax-schema 0.12.7",
  "prax-sqlite",
  "reqwest 0.12.28",
  "serde",
