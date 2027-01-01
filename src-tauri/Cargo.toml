@@ -17,7 +17,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 prax-orm = { version = "0.12", features = ["sqlite"] }
 prax-sqlite = "0.12"
-prax-migrate = "0.12"
+prax-migrate = "0.18"
 prax-codegen = "0.12"
 prax-schema = "0.12"
 prax-query = "0.12"
