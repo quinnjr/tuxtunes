@@ -95,6 +95,11 @@ export function mergeComplete(a: ConvertComplete, b: ConvertComplete): ConvertCo
 @Injectable({ providedIn: 'root' })
 export class ConvertService implements OnDestroy {
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
+  /**
+  Saves run one at a time so the last reply is the last write.
+  */
+  #saveChain: Promise<unknown> = Promise.resolve();
 
   /**
   null until `refresh()` has answered; the UI shows a neutral state.
@@ -123,6 +128,16 @@ export class ConvertService implements OnDestroy {
   */
   readonly summary = computed(this.#computeSummary.bind(this));
 
+  constructor() {
+    void this.subscribe();
+    // Known up front, so the context menu can grey out Convert before
+    // the settings tab has ever been opened.
+    void this.tauri
+      .invoke<boolean>('convert_available')
+      .then((ok) => this.available.set(ok))
+      .catch(() => null);
+  }
+
   #computeRunning(): boolean {
     return this.live().size > 0;
   }
@@ -137,27 +152,6 @@ export class ConvertService implements OnDestroy {
     if (c.failed > 0) parts.push(`${c.failed} failed`);
     if (c.cancelled) parts.push(`cancelled with ${c.total - c.converted - c.failed} left`);
     return parts.join(', ');
-  }
-
-  private readonly unlisteners: UnlistenFn[] = [];
-  /**
-  Saves run one at a time so the last reply is the last write.
-  */
-  #saveChain: Promise<unknown> = Promise.resolve();
-
-  constructor() {
-    void this.subscribe();
-    // Known up front, so the context menu can grey out Convert before
-    // the settings tab has ever been opened.
-    void this.tauri
-      .invoke<boolean>('convert_available')
-      .then((ok) => this.available.set(ok))
-      .catch(() => null);
-  }
-
-  ngOnDestroy(): void {
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
   }
 
   private async subscribe(): Promise<void> {
@@ -216,6 +210,22 @@ export class ConvertService implements OnDestroy {
     );
   }
 
+  async #saveAfter(previous: Promise<unknown>, prefs: ConvertPrefs): Promise<ConvertPrefs> {
+    try {
+      await previous;
+    } catch {
+      // Already reported to whoever asked for that save.
+    }
+    const stored = await this.tauri.invoke<ConvertPrefs>('set_convert_prefs', { prefs });
+    this.prefs.set(stored);
+    return stored;
+  }
+
+  ngOnDestroy(): void {
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
+  }
+
   /**
   Load ffmpeg availability and the stored prefs together.
   */
@@ -235,13 +245,7 @@ export class ConvertService implements OnDestroy {
   the other.
   */
   savePrefs(prefs: ConvertPrefs): Promise<ConvertPrefs> {
-    const next = this.#saveChain
-      .catch(() => null)
-      .then(async () => {
-        const stored = await this.tauri.invoke<ConvertPrefs>('set_convert_prefs', { prefs });
-        this.prefs.set(stored);
-        return stored;
-      });
+    const next = this.#saveAfter(this.#saveChain, prefs);
     this.#saveChain = next;
     return next;
   }

@@ -17,11 +17,12 @@ function installObserverMock() {
   const observe = vi.fn();
   const disconnect = vi.fn();
   class MockIO {
+    observe = observe;
+    disconnect = disconnect;
+
     constructor(cb: IOCallback) {
       callbacks.push(cb);
     }
-    observe = observe;
-    disconnect = disconnect;
   }
   vi.stubGlobal('IntersectionObserver', MockIO);
   return { callbacks, observe, disconnect };

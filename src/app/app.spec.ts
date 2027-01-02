@@ -119,10 +119,10 @@ describe('App', () => {
   });
 
   describe('F11', () => {
-    function setupWithWindow(customControls: boolean) {
+    function setupWithWindow(hasCustomControls: boolean) {
       const stub = tauriStub();
       const win = {
-        customControls: signal(customControls),
+        customControls: signal(hasCustomControls),
         nativeTrafficLights: signal(false),
         hairline: signal(false),
         maximized: signal(false),

@@ -15,10 +15,11 @@ import { formatByteSize } from '../../utils/format';
   templateUrl: './preferences-panel.component.html',
 })
 export class PreferencesPanelComponent {
-  protected readonly prefs = inject(PreferencesService);
-  protected readonly theme = inject(ThemeService);
   private readonly library = inject(LibraryService);
   private readonly ui = inject(UiService);
+
+  protected readonly prefs = inject(PreferencesService);
+  protected readonly theme = inject(ThemeService);
   protected readonly open = this.ui.preferencesOpen;
 
   /**
@@ -44,6 +45,14 @@ export class PreferencesPanelComponent {
     });
   }
 
+  private async persistDraft(): Promise<void> {
+    await Promise.all([
+      this.prefs.setLibraryRoot(this.draftRoot()),
+      this.prefs.setOrganizeScheme(this.draftScheme()),
+      this.prefs.setKeepOrganized(this.draftKeep()),
+    ]);
+  }
+
   protected async pickRoot(): Promise<void> {
     const picked = await this.ui.pickDirectory();
     if (picked !== null) this.draftRoot.set(picked);
@@ -53,13 +62,7 @@ export class PreferencesPanelComponent {
   Persist the draft; on failure report it and keep the dialog open.
   */
   protected async save(): Promise<void> {
-    const ok = await this.ui.guard(
-      Promise.all([
-        this.prefs.setLibraryRoot(this.draftRoot()),
-        this.prefs.setOrganizeScheme(this.draftScheme()),
-        this.prefs.setKeepOrganized(this.draftKeep()),
-      ]),
-    );
+    const ok = await this.ui.guard(this.persistDraft());
     if (ok !== null) this.hide();
   }
 
@@ -87,13 +90,7 @@ export class PreferencesPanelComponent {
   rather than whatever was stored when the dialog opened.
   */
   protected async reorganize(): Promise<void> {
-    const saved = await this.ui.guard(
-      Promise.all([
-        this.prefs.setLibraryRoot(this.draftRoot()),
-        this.prefs.setOrganizeScheme(this.draftScheme()),
-        this.prefs.setKeepOrganized(this.draftKeep()),
-      ]),
-    );
+    const saved = await this.ui.guard(this.persistDraft());
     if (saved === null) return;
     await this.ui.guard(this.prefs.consolidateLibrary());
   }
@@ -185,7 +182,7 @@ export class PreferencesPanelComponent {
     };
     let out = scheme;
     for (const [token, val] of Object.entries(sample)) {
-      out = out.replaceAll(token, val);
+      out = out.replaceAll(token, () => val);
     }
     return out;
   }

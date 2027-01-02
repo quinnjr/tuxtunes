@@ -54,6 +54,7 @@ export interface ReclaimResult {
 @Injectable({ providedIn: 'root' })
 export class PreferencesService implements OnDestroy {
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
 
   readonly libraryRoot = signal<string>('');
   readonly organizeScheme = signal<string>('');
@@ -81,17 +82,10 @@ export class PreferencesService implements OnDestroy {
   */
   readonly reclaimResult = signal<ReclaimResult | null>(null);
 
-  private readonly unlisteners: UnlistenFn[] = [];
-
   constructor() {
     void this.subscribeConsolidate().catch((error: unknown) =>
       console.error('failed to subscribe to consolidate events', error),
     );
-  }
-
-  ngOnDestroy(): void {
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
   }
 
   private async subscribeConsolidate(): Promise<void> {
@@ -117,6 +111,11 @@ export class PreferencesService implements OnDestroy {
     );
   }
 
+  ngOnDestroy(): void {
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
+  }
+
   /**
   Start the consolidate pass. Resolves as soon as it is queued: the
   work itself reports through the two signals above.
@@ -140,7 +139,7 @@ export class PreferencesService implements OnDestroy {
     ]);
     this.libraryRoot.set(root);
     this.organizeScheme.set(scheme);
-    this.keepOrganized.set(keep);
+    this.keepOrganized.set(shouldKeep);
   }
 
   /**
@@ -176,8 +175,8 @@ export class PreferencesService implements OnDestroy {
     this.organizeScheme.set(scheme);
   }
 
-  async setKeepOrganized(keep: boolean): Promise<void> {
-    await this.tauri.invoke<void>('set_keep_organized', { keep });
-    this.keepOrganized.set(keep);
+  async setKeepOrganized(shouldKeep: boolean): Promise<void> {
+    await this.tauri.invoke<void>('set_keep_organized', { keep: shouldKeep });
+    this.keepOrganized.set(shouldKeep);
   }
 }

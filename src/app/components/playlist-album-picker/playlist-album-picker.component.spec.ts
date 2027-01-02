@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContextMenuService, type ContextMenuItem } from '../../services/context-menu.service';
 import { LibraryService, type Playlist } from '../../services/library.service';
 import { PlaybackService, type TrackRow } from '../../services/playback.service';
-import { UiService } from '../../services/ui.service';
+import { UiService, type PlaylistAlbumSort } from '../../services/ui.service';
 import { appProviders, installTauriBridge, removeTauriBridge, tauriStub } from '../../test-helpers';
 import {
   PlaylistAlbumPickerComponent,
@@ -240,16 +240,17 @@ describe('sortAlbums', () => {
       }),
     ]);
   const names = (list: PlaylistAlbum[]) => list.map((a) => a.album);
+  const sortedNames = (sort: PlaylistAlbumSort) => names(sortAlbums(albums(), sort));
 
   it('playlist order is the input order, reversible', () => {
-    expect(names(sortAlbums(albums(), { key: 'playlist', descending: false }))).toEqual([
+    expect(sortedNames({ key: 'playlist', descending: false })).toEqual([
       'Zebra',
       'apple',
       'Mango',
       'Album 10',
       'Album 9',
     ]);
-    expect(names(sortAlbums(albums(), { key: 'playlist', descending: true }))).toEqual([
+    expect(sortedNames({ key: 'playlist', descending: true })).toEqual([
       'Album 9',
       'Album 10',
       'Mango',
@@ -259,14 +260,14 @@ describe('sortAlbums', () => {
   });
 
   it('name ignores case and orders numbers naturally', () => {
-    expect(names(sortAlbums(albums(), { key: 'name', descending: false }))).toEqual([
+    expect(sortedNames({ key: 'name', descending: false })).toEqual([
       'Album 9',
       'Album 10',
       'apple',
       'Mango',
       'Zebra',
     ]);
-    expect(names(sortAlbums(albums(), { key: 'name', descending: true }))).toEqual([
+    expect(sortedNames({ key: 'name', descending: true })).toEqual([
       'Zebra',
       'Mango',
       'apple',
@@ -276,7 +277,7 @@ describe('sortAlbums', () => {
   });
 
   it('artist ties keep playlist order', () => {
-    expect(names(sortAlbums(albums(), { key: 'artist', descending: false }))).toEqual([
+    expect(sortedNames({ key: 'artist', descending: false })).toEqual([
       'Mango',
       'Album 10',
       'Album 9',
@@ -286,14 +287,14 @@ describe('sortAlbums', () => {
   });
 
   it('year puts albums without one last in both directions and keeps ties in playlist order', () => {
-    expect(names(sortAlbums(albums(), { key: 'year', descending: true }))).toEqual([
+    expect(sortedNames({ key: 'year', descending: true })).toEqual([
       'Zebra',
       'Album 10',
       'Album 9',
       'Mango',
       'apple',
     ]);
-    expect(names(sortAlbums(albums(), { key: 'year', descending: false }))).toEqual([
+    expect(sortedNames({ key: 'year', descending: false })).toEqual([
       'Mango',
       'Zebra',
       'Album 10',
@@ -303,19 +304,19 @@ describe('sortAlbums', () => {
   });
 
   it('rating treats unrated as missing, not as zero', () => {
-    expect(names(sortAlbums(albums(), { key: 'rating', descending: false }))).toEqual([
+    expect(sortedNames({ key: 'rating', descending: false })).toEqual([
       'Zebra',
       'Album 10',
       'Album 9',
       'Mango',
       'apple',
     ]);
-    expect(names(sortAlbums(albums(), { key: 'rating', descending: true }))[0]).toBe('Mango');
-    expect(names(sortAlbums(albums(), { key: 'rating', descending: true })).at(-1)).toBe('apple');
+    expect(sortedNames({ key: 'rating', descending: true })[0]).toBe('Mango');
+    expect(sortedNames({ key: 'rating', descending: true }).at(-1)).toBe('apple');
   });
 
   it('date added sorts newest first when descending, unknown last', () => {
-    expect(names(sortAlbums(albums(), { key: 'dateAdded', descending: true }))).toEqual([
+    expect(sortedNames({ key: 'dateAdded', descending: true })).toEqual([
       'apple',
       'Album 10',
       'Album 9',
@@ -396,7 +397,7 @@ describe('PlaylistAlbumPickerComponent', () => {
     expect(cmp.isSelected(a)).toBe(false);
     expect(cmp.isSelected(b)).toBe(true);
     expect(el.querySelectorAll('[data-tracks-for]')).toHaveLength(1);
-    expect(el.querySelector('[data-tracks-for]')?.getAttribute('data-tracks-for')).toBe(b.key);
+    expect(el.querySelector<HTMLElement>('[data-tracks-for]')?.dataset['tracksFor']).toBe(b.key);
   });
 
   it('marks exactly one card as selected in the grid', () => {
@@ -464,7 +465,7 @@ describe('PlaylistAlbumPickerComponent', () => {
       TRACK(3, { title: 'Untagged' }),
     ]);
     fixture.detectChanges();
-    const rows = [...el.querySelectorAll('[data-tracks-for] li')].map((li) =>
+    const rows = [...el.querySelectorAll(':scope [data-tracks-for] li')].map((li) =>
       li.textContent?.replaceAll(/\s+/g, ' ').trim(),
     );
     expect(rows[0]).toContain('1 First');
@@ -479,7 +480,7 @@ describe('PlaylistAlbumPickerComponent', () => {
     ]);
     playback.currentTrackId.set(2);
     fixture.detectChanges();
-    const rows = el.querySelectorAll('[data-tracks-for] li');
+    const rows = el.querySelectorAll(':scope [data-tracks-for] li');
     expect(rows[0].classList.contains('text-accent-text')).toBe(false);
     expect(rows[0].getAttribute('aria-current')).toBeNull();
     expect(rows[1].classList.contains('text-accent-text')).toBe(true);
@@ -488,22 +489,22 @@ describe('PlaylistAlbumPickerComponent', () => {
     expect(rows[1].textContent).not.toMatch(/\b2\b/);
     playback.currentTrackId.set(null);
     fixture.detectChanges();
-    expect(el.querySelectorAll('[data-tracks-for] li.text-accent-text')).toHaveLength(0);
+    expect(el.querySelectorAll(':scope [data-tracks-for] li.text-accent-text')).toHaveLength(0);
   });
 
   it('marks only the first copy of a duplicated track as current', () => {
     const { fixture, el, playback } = setup([TRACK(7), TRACK(7)]);
     playback.currentTrackId.set(7);
     fixture.detectChanges();
-    expect(el.querySelectorAll('[data-tracks-for] li[aria-current="true"]')).toHaveLength(1);
-    expect(el.querySelectorAll('[data-tracks-for] li.text-accent-text')).toHaveLength(1);
+    expect(el.querySelectorAll(':scope [data-tracks-for] li[aria-current="true"]')).toHaveLength(1);
+    expect(el.querySelectorAll(':scope [data-tracks-for] li.text-accent-text')).toHaveLength(1);
   });
 
   it('dims a missing row with opacity so the current colour still shows', () => {
     const { fixture, el, playback } = setup([TRACK(1, { missing: true })]);
     playback.currentTrackId.set(1);
     fixture.detectChanges();
-    const row = el.querySelector('[data-tracks-for] li')!;
+    const row = el.querySelector(':scope [data-tracks-for] li')!;
     expect(row.classList.contains('opacity-50')).toBe(true);
     expect(row.classList.contains('text-accent-text')).toBe(true);
     expect(row.classList.contains('text-text-muted')).toBe(false);
@@ -512,7 +513,7 @@ describe('PlaylistAlbumPickerComponent', () => {
   it('renders a duplicated track twice without a keying error', () => {
     const { fixture, el } = setup([TRACK(1), TRACK(1)]);
     fixture.detectChanges();
-    expect(el.querySelectorAll('[data-tracks-for] li')).toHaveLength(2);
+    expect(el.querySelectorAll(':scope [data-tracks-for] li')).toHaveLength(2);
   });
 
   it('formats album totals over an hour with an hour field', () => {
@@ -595,11 +596,11 @@ describe('PlaylistAlbumPickerComponent', () => {
       TRACK(2, { trackNumber: 2 }),
       TRACK(3, { trackNumber: 3 }),
     ]);
-    const play = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     fixture.detectChanges();
-    el.querySelectorAll('[data-tracks-for] li')[1].dispatchEvent(new MouseEvent('dblclick'));
+    el.querySelectorAll(':scope [data-tracks-for] li')[1].dispatchEvent(new MouseEvent('dblclick'));
     await fixture.whenStable();
-    expect(play).toHaveBeenCalledWith(2);
+    expect(didPlay).toHaveBeenCalledWith(2);
     expect(playback.queue().map((t) => t.id)).toEqual([3]);
   });
 
@@ -608,14 +609,14 @@ describe('PlaylistAlbumPickerComponent', () => {
       TRACK(1, { album: 'A', trackNumber: 1 }),
       TRACK(2, { album: 'B', trackNumber: 1 }),
     ]);
-    const play = vi.spyOn(playback, 'play').mockResolvedValue(true);
-    el.querySelectorAll<HTMLElement>('[data-album] button')[1].dispatchEvent(
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    el.querySelectorAll<HTMLElement>(':scope [data-album] button')[1].dispatchEvent(
       new MouseEvent('click'),
     );
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(play).not.toHaveBeenCalled();
-    expect(el.querySelector('[data-tracks-for]')?.getAttribute('data-tracks-for')).toBe(
+    expect(didPlay).not.toHaveBeenCalled();
+    expect(el.querySelector<HTMLElement>('[data-tracks-for]')?.dataset['tracksFor']).toBe(
       'Artist\nB',
     );
   });
@@ -626,10 +627,10 @@ describe('PlaylistAlbumPickerComponent', () => {
       TRACK(2, { album: 'B', trackNumber: 1 }),
       TRACK(3, { album: 'B', trackNumber: 2 }),
     ]);
-    const play = vi.spyOn(playback, 'play').mockResolvedValue(true);
-    el.querySelectorAll('[data-album] button')[1].dispatchEvent(new MouseEvent('dblclick'));
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    el.querySelectorAll(':scope [data-album] button')[1].dispatchEvent(new MouseEvent('dblclick'));
     await fixture.whenStable();
-    expect(play).toHaveBeenCalledWith(2);
+    expect(didPlay).toHaveBeenCalledWith(2);
     expect(playback.queue().map((t) => t.id)).toEqual([3]);
   });
 
@@ -639,13 +640,13 @@ describe('PlaylistAlbumPickerComponent', () => {
       TRACK(2, { trackNumber: 2 }),
       TRACK(3, { trackNumber: 3 }),
     ]);
-    const play = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     fixture.detectChanges();
-    el.querySelectorAll('[data-tracks-for] li')[1].dispatchEvent(
+    el.querySelectorAll(':scope [data-tracks-for] li')[1].dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter' }),
     );
     await fixture.whenStable();
-    expect(play).toHaveBeenCalledWith(2);
+    expect(didPlay).toHaveBeenCalledWith(2);
     expect(playback.queue().map((t) => t.id)).toEqual([3]);
   });
 
@@ -657,7 +658,7 @@ describe('PlaylistAlbumPickerComponent', () => {
     ]);
     cmp.select(cmp.albums()[1]);
     fixture.detectChanges();
-    const buttons = [...el.querySelectorAll<HTMLButtonElement>('aside button')];
+    const buttons = [...el.querySelectorAll<HTMLButtonElement>(':scope aside button')];
     buttons.find((b) => b.textContent?.includes('Add to queue'))!.click();
     expect(playback.queue().map((t) => t.id)).toEqual([2, 3]);
   });
@@ -668,13 +669,13 @@ describe('PlaylistAlbumPickerComponent', () => {
       TRACK(2, { album: 'B', trackNumber: 1 }),
       TRACK(3, { album: 'B', trackNumber: 2 }),
     ]);
-    const play = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     cmp.select(cmp.albums()[1]);
     fixture.detectChanges();
-    const buttons = [...el.querySelectorAll<HTMLButtonElement>('aside button')];
+    const buttons = [...el.querySelectorAll<HTMLButtonElement>(':scope aside button')];
     buttons.find((b) => b.textContent?.trim() === 'Play')!.click();
     await fixture.whenStable();
-    expect(play).toHaveBeenCalledWith(2);
+    expect(didPlay).toHaveBeenCalledWith(2);
     expect(playback.queue().map((t) => t.id)).toEqual([3]);
   });
 
@@ -702,12 +703,12 @@ describe('PlaylistAlbumPickerComponent', () => {
       TRACK(1, { trackNumber: 1 }),
       TRACK(2, { trackNumber: 2 }),
     ]);
-    const play = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     const [stale] = cmp.albums();
     const staleRow = stale.tracks[0];
     library.tracks.set([]);
     await cmp.playFrom(stale, staleRow);
-    expect(play).not.toHaveBeenCalled();
+    expect(didPlay).not.toHaveBeenCalled();
     expect(playback.queue()).toEqual([]);
   });
 
@@ -771,9 +772,9 @@ describe('PlaylistAlbumPickerComponent', () => {
       TRACK(2, { trackNumber: 1 }),
       TRACK(3, { trackNumber: 3 }),
     ]);
-    const play = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     await cmp.playAlbum(cmp.albums()[0]);
-    expect(play).toHaveBeenCalledWith(2);
+    expect(didPlay).toHaveBeenCalledWith(2);
     expect(playback.queue().map((t) => t.id)).toEqual([1, 3]);
   });
 
@@ -803,11 +804,11 @@ describe('PlaylistAlbumPickerComponent', () => {
       TRACK(3, { trackNumber: 3 }),
     ]);
     const items = captureMenu(ctx);
-    const play = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     const [album] = cmp.albums();
     cmp.onTrackContextMenu(album, album.tracks[1], new MouseEvent('contextmenu'));
     await items()[0].action?.();
-    expect(play).toHaveBeenCalledWith(2);
+    expect(didPlay).toHaveBeenCalledWith(2);
     expect(playback.queue().map((t) => t.id)).toEqual([3]);
   });
 

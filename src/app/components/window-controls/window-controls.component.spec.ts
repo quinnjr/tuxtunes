@@ -11,9 +11,9 @@ interface Internals {
 /**
 Live signals so a test can flip window state on one mounted fixture.
 */
-function windowStub(customControls = true) {
+function windowStub(hasCustomControls = true) {
   return {
-    customControls: signal(customControls),
+    customControls: signal(hasCustomControls),
     maximized: signal(false),
     fullscreen: signal(false),
     close: vi.fn(async () => undefined),

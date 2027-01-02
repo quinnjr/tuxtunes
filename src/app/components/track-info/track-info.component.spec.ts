@@ -100,7 +100,7 @@ describe('TrackInfoComponent', () => {
     ui.trackInfo.set({ trackId: 7 });
     fixture.detectChanges();
     const genre = el.querySelector<HTMLInputElement>('input[name="genre"]')!;
-    genre.value = '   ';
+    genre.value = ' '.repeat(3);
     genre.dispatchEvent(new Event('input'));
     const title = el.querySelector<HTMLInputElement>('input[name="title"]')!;
     title.value = '  ';

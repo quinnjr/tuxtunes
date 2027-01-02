@@ -13,7 +13,7 @@ import { LibraryService, Playlist } from '../../services/library.service';
 import { PlaybackService } from '../../services/playback.service';
 import { ReleasesService } from '../../services/releases.service';
 import { SyncService } from '../../services/sync.service';
-import { LibraryView, UiService, filtersLibrary } from '../../services/ui.service';
+import { LibraryView, UiService, doesFilterLibrary } from '../../services/ui.service';
 import { Device, deviceLocation } from '../../models/device';
 
 /**
@@ -102,36 +102,127 @@ function isCycleMember(
   templateUrl: './sidebar.component.html',
 })
 export class SidebarComponent implements OnInit {
+  private readonly sync = inject(SyncService);
+  private readonly ctx = inject(ContextMenuService);
+  private readonly releases = inject(ReleasesService);
+
   protected readonly ui = inject(UiService);
   protected readonly library = inject(LibraryService);
   protected readonly playback = inject(PlaybackService);
-  private readonly sync = inject(SyncService);
-  private readonly ctx = inject(ContextMenuService);
   protected readonly deviceSvc = inject(DeviceService);
-  private readonly releases = inject(ReleasesService);
 
   /**
   Feed releases the library does not hold yet.
   */
   protected readonly newReleaseCount = computed(this.#computeNewReleaseCount.bind(this));
 
-  #computeNewReleaseCount(): number {
-    return this.releases.releases().filter((r) => !r.inLibrary).length;
-  }
-
   protected readonly devices = this.deviceSvc.devices;
 
   protected readonly tree = computed(this.#computeTree.bind(this));
-
-  #computeTree(): PlaylistNode[] {
-    return buildPlaylistTree(this.library.playlists());
-  }
 
   constructor() {
     // A finished sync may have added/renamed/removed playlists.
     effect(() => {
       if (this.sync.lastComplete() !== null) void this.ui.guard(this.library.refreshPlaylists());
     });
+  }
+
+  #computeNewReleaseCount(): number {
+    return this.releases.releases().filter((r) => !r.inLibrary).length;
+  }
+
+  #computeTree(): PlaylistNode[] {
+    return buildPlaylistTree(this.library.playlists());
+  }
+
+  private async pickAndOpenDevice(): Promise<void> {
+    const id = await this.deviceSvc.pickAndAddDevice();
+    if (id === null) return;
+    this.library.activePlaylistId.set(null);
+    this.ui.activeDeviceId.set(id);
+    this.ui.columnBrowserOpen.set(false);
+    this.ui.libraryView.set('device');
+  }
+
+  /**
+  Forgetting clears the manifest, so the next sync to this device
+  re-uploads everything and can no longer prune what we wrote
+  before. Worth a confirmation.
+  */
+  private confirmForget(device: Device): void {
+    this.ui.confirm.set({
+      title: 'Forget Device',
+      message:
+        `Forget “${device.name}”? Its settings and the record of what TuxTunes ` +
+        `put on it are removed. Files already on the device are left alone.`,
+      confirmLabel: 'Forget Device',
+      destructive: true,
+      onConfirm: async () => {
+        if (this.ui.activeDeviceId() === device.id) {
+          this.ui.activeDeviceId.set(null);
+          this.ui.libraryView.set('tracks');
+        }
+        await this.ui.guard(this.deviceSvc.forget(device.id));
+      },
+    });
+  }
+
+  /**
+  The two creation items, shared by the node and area menus. A
+  folder's menu passes its own id so the new playlist lands inside
+  it; other rows pass their parent so the sibling goes next to them.
+  */
+  private newPlaylistItems(parentId: number | null): ContextMenuItem[] {
+    return [
+      {
+        label: 'New Playlist…',
+        action: () =>
+          this.ui.namePrompt.set({
+            title: 'New Playlist',
+            initial: '',
+            onSubmit: async (name) => {
+              await this.ui.guard(this.library.createPlaylist(name, parentId));
+            },
+          }),
+      },
+      {
+        label: 'New Smart Playlist…',
+        action: () => this.ui.smartEditor.set({ playlistId: null }),
+      },
+    ];
+  }
+
+  /**
+  The playlists() signal may refresh (a sync finishing) while the
+  menu is open; actions read the row again by id so they never work
+  from a stale snapshot.
+  */
+  private currentPlaylist(id: number, fallback: Playlist): Playlist {
+    return this.library.playlists().find((x) => x.id === id) ?? fallback;
+  }
+
+  /**
+  Deleting a folder orphans its children to the sidebar root — more
+  than the clicked row — so that case confirms first.
+  */
+  private async deleteWithFolderGuard(node: PlaylistNode): Promise<void> {
+    const p = node.playlist;
+    if (this.isFolder(node) && node.children.length > 0) {
+      const n = node.children.length;
+      this.ui.confirm.set({
+        title: 'Delete Folder',
+        message:
+          `Delete the folder “${p.name}”? Its ${n} playlist${n === 1 ? '' : 's'} ` +
+          `will move to the top level.`,
+        confirmLabel: 'Delete Folder',
+        destructive: true,
+        onConfirm: async () => {
+          await this.ui.guard(this.library.deletePlaylist(p.id));
+        },
+      });
+      return;
+    }
+    await this.ui.guard(this.library.deletePlaylist(p.id));
   }
 
   ngOnInit(): void {
@@ -195,15 +286,7 @@ export class SidebarComponent implements OnInit {
   whole flow. Opens the new device on success.
   */
   protected addDevice(): void {
-    void this.ui.guard(
-      this.deviceSvc.pickAndAddDevice().then((id) => {
-        if (id === null) return;
-        this.library.activePlaylistId.set(null);
-        this.ui.activeDeviceId.set(id);
-        this.ui.columnBrowserOpen.set(false);
-        this.ui.libraryView.set('device');
-      }),
-    );
+    void this.ui.guard(this.pickAndOpenDevice());
   }
 
   protected onDeviceContextMenu(device: Device, event: MouseEvent): void {
@@ -238,36 +321,13 @@ export class SidebarComponent implements OnInit {
   }
 
   /**
-  Forgetting clears the manifest, so the next sync to this device
-  re-uploads everything and can no longer prune what we wrote
-  before. Worth a confirmation.
-  */
-  private confirmForget(device: Device): void {
-    this.ui.confirm.set({
-      title: 'Forget Device',
-      message:
-        `Forget “${device.name}”? Its settings and the record of what TuxTunes ` +
-        `put on it are removed. Files already on the device are left alone.`,
-      confirmLabel: 'Forget Device',
-      destructive: true,
-      onConfirm: async () => {
-        if (this.ui.activeDeviceId() === device.id) {
-          this.ui.activeDeviceId.set(null);
-          this.ui.libraryView.set('tracks');
-        }
-        await this.ui.guard(this.deviceSvc.forget(device.id));
-      },
-    });
-  }
-
-  /**
   "Genres" is a tracks view with the Column Browser pre-opened so the
   user lands on a genre-pivoted list. Other views just switch the
   top-level libraryView and leave the browser state alone. Any
   library view leaves the active playlist.
   */
   protected setView(view: LibraryView): void {
-    const isHadPlaylist = this.library.hasActivePlaylist();
+    const hasPlaylist = this.library.hasActivePlaylist();
     this.library.activePlaylistId.set(null);
     if (view === 'genres') {
       this.ui.libraryView.set('tracks');
@@ -280,7 +340,7 @@ export class SidebarComponent implements OnInit {
     // eagerly on playlist → queue (or the releases feed) too, so a
     // later hop back to a library view (where hadPlaylist is already
     // false) lands on clean rows.
-    if (isHadPlaylist && (this.ui.libraryView() === 'tracks' || !filtersLibrary(view))) {
+    if (hasPlaylist && (this.ui.libraryView() === 'tracks' || !doesFilterLibrary(view))) {
       void this.ui.guard(this.library.refreshTracks());
     }
   }
@@ -316,40 +376,6 @@ export class SidebarComponent implements OnInit {
       else next.add(p.id);
       return next;
     });
-  }
-
-  /**
-  The two creation items, shared by the node and area menus. A
-  folder's menu passes its own id so the new playlist lands inside
-  it; other rows pass their parent so the sibling goes next to them.
-  */
-  private newPlaylistItems(parentId: number | null): ContextMenuItem[] {
-    return [
-      {
-        label: 'New Playlist…',
-        action: () =>
-          this.ui.namePrompt.set({
-            title: 'New Playlist',
-            initial: '',
-            onSubmit: async (name) => {
-              await this.ui.guard(this.library.createPlaylist(name, parentId));
-            },
-          }),
-      },
-      {
-        label: 'New Smart Playlist…',
-        action: () => this.ui.smartEditor.set({ playlistId: null }),
-      },
-    ];
-  }
-
-  /**
-  The playlists() signal may refresh (a sync finishing) while the
-  menu is open; actions read the row again by id so they never work
-  from a stale snapshot.
-  */
-  private currentPlaylist(id: number, fallback: Playlist): Playlist {
-    return this.library.playlists().find((x) => x.id === id) ?? fallback;
   }
 
   /**
@@ -389,30 +415,6 @@ export class SidebarComponent implements OnInit {
       ...this.newPlaylistItems(this.isFolder(node) ? p.id : p.parentId),
     );
     this.ctx.show(event, items);
-  }
-
-  /**
-  Deleting a folder orphans its children to the sidebar root — more
-  than the clicked row — so that case confirms first.
-  */
-  private async deleteWithFolderGuard(node: PlaylistNode): Promise<void> {
-    const p = node.playlist;
-    if (this.isFolder(node) && node.children.length > 0) {
-      const n = node.children.length;
-      this.ui.confirm.set({
-        title: 'Delete Folder',
-        message:
-          `Delete the folder “${p.name}”? Its ${n} playlist${n === 1 ? '' : 's'} ` +
-          `will move to the top level.`,
-        confirmLabel: 'Delete Folder',
-        destructive: true,
-        onConfirm: async () => {
-          await this.ui.guard(this.library.deletePlaylist(p.id));
-        },
-      });
-      return;
-    }
-    await this.ui.guard(this.library.deletePlaylist(p.id));
   }
 
   /**

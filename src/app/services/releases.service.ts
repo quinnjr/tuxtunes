@@ -132,6 +132,13 @@ export function releaseKind(r: Pick<ReleaseCard, 'primaryType' | 'secondaryTypes
 @Injectable({ providedIn: 'root' })
 export class ReleasesService implements OnDestroy {
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
+  /**
+  Bumped per `refresh()`; a reply that is not the latest is dropped,
+  so a snapshot taken mid-run cannot land after the finished event's
+  refresh and put the view back into "Checking…".
+  */
+  #refreshSeq = 0;
 
   readonly feed = signal<FeedView>(EMPTY_FEED);
   /**
@@ -151,25 +158,12 @@ export class ReleasesService implements OnDestroy {
 
   readonly releases = computed(this.#computeReleases.bind(this));
 
-  #computeReleases(): ReleaseCard[] {
-    return this.feed().releases;
-  }
-
-  private readonly unlisteners: UnlistenFn[] = [];
-  /**
-  Bumped per `refresh()`; a reply that is not the latest is dropped,
-  so a snapshot taken mid-run cannot land after the finished event's
-  refresh and put the view back into "Checking…".
-  */
-  #refreshSeq = 0;
-
   constructor() {
     void this.subscribe();
   }
 
-  ngOnDestroy(): void {
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
+  #computeReleases(): ReleaseCard[] {
+    return this.feed().releases;
   }
 
   private async subscribe(): Promise<void> {
@@ -189,6 +183,11 @@ export class ReleasesService implements OnDestroy {
         void this.refresh().catch(() => null);
       }),
     );
+  }
+
+  ngOnDestroy(): void {
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
   }
 
   /**

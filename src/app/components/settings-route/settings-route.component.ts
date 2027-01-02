@@ -36,9 +36,13 @@ import { SettingsReleasesComponent } from '../settings-releases/settings-release
   templateUrl: './settings-route.component.html',
 })
 export class SettingsRouteComponent implements OnDestroy {
-  protected readonly sync = inject(SyncService);
   private readonly library = inject(LibraryService);
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
+  private destroyed = false;
+  private verifyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  protected readonly sync = inject(SyncService);
   protected readonly ui = inject(UiService);
 
   protected readonly tab = signal<SettingsTab>('playback');
@@ -62,10 +66,6 @@ export class SettingsRouteComponent implements OnDestroy {
   */
   protected readonly verifyError = signal<string | null>(null);
 
-  private readonly unlisteners: UnlistenFn[] = [];
-  private destroyed = false;
-  private verifyTimer: ReturnType<typeof setTimeout> | null = null;
-
   constructor() {
     // The sheet lives for the whole app session (it is hidden, not
     // unmounted), so the verify-event subscription is established once
@@ -88,16 +88,6 @@ export class SettingsRouteComponent implements OnDestroy {
     });
   }
 
-  ngOnDestroy(): void {
-    this.destroyed = true;
-    if (this.verifyTimer !== null) {
-      clearTimeout(this.verifyTimer);
-      this.verifyTimer = null;
-    }
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
-  }
-
   private async subscribeVerifyEvents(): Promise<void> {
     // The verify command spawns a background task; if that task fails
     // it reports back via this event since the command boundary itself
@@ -111,6 +101,16 @@ export class SettingsRouteComponent implements OnDestroy {
       return;
     }
     this.unlisteners.push(off);
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    if (this.verifyTimer !== null) {
+      clearTimeout(this.verifyTimer);
+      this.verifyTimer = null;
+    }
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
   }
 
   protected setTab(t: SettingsTab): void {

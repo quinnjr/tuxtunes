@@ -11,7 +11,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 is UTC midnight, which renders as the 2nd west of Greenwich.
 */
 export function formatReleaseDate(date: string): string {
-  const [y, m, d] = date.split('-').map((p) => Number.parseInt(p, 10));
+  const [y, m, d] = date.split('-').map((p) => (p === '' ? NaN : Number(p)));
   const month = m !== undefined && m >= 1 && m <= 12 ? MONTHS[m - 1] : null;
   if (month === null) return String(y ?? date);
   return d === undefined || Number.isNaN(d) ? `${month} ${y}` : `${month} ${d}, ${y}`;
@@ -36,9 +36,10 @@ export function formatCheckedAgo(at: Date, now: Date = new Date()): string {
   templateUrl: './new-releases-view.component.html',
 })
 export class NewReleasesViewComponent implements OnInit {
-  protected readonly releases = inject(ReleasesService);
   private readonly ctx = inject(ContextMenuService);
   private readonly ui = inject(UiService);
+
+  protected readonly releases = inject(ReleasesService);
 
   /**
   Cover URLs that failed to load; their cards show the placeholder.

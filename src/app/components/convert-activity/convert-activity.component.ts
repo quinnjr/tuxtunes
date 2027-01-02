@@ -24,8 +24,9 @@ on the conversion settings page; the host sets text size and layout.
   `,
 })
 export class ConvertActivityComponent {
-  protected readonly convert = inject(ConvertService);
   private readonly ui = inject(UiService);
+
+  protected readonly convert = inject(ConvertService);
 
   /**
   Name the track being converted; the status bar has no room for it.
@@ -34,10 +35,6 @@ export class ConvertActivityComponent {
 
   protected readonly label = computed(this.#computeLabel.bind(this));
 
-  protected async cancel(): Promise<void> {
-    await this.ui.guard(this.convert.cancel());
-  }
-
   #computeLabel(): string {
     const p = this.convert.progress();
     // Queued but not yet started: the worker has not said which file.
@@ -45,5 +42,9 @@ export class ConvertActivityComponent {
     const title = this.showTitle() ? `: ${p.title}` : '';
     const pct = p.percent === null ? '' : ` · ${p.percent}%`;
     return `Converting ${p.current + 1} of ${p.total}${title}${pct}`;
+  }
+
+  protected async cancel(): Promise<void> {
+    await this.ui.guard(this.convert.cancel());
   }
 }

@@ -186,13 +186,13 @@ describe('SettingsRouteComponent', () => {
     it('does not fetch sync sources until the sheet is opened', async () => {
       const { fixture, ui, stub } = setup();
       await Promise.resolve();
-      const called = () => stub.invoke.mock.calls.some((c) => c[0] === 'list_sync_sources');
-      expect(called()).toBe(false);
+      const wasCalled = () => stub.invoke.mock.calls.some((c) => c[0] === 'list_sync_sources');
+      expect(wasCalled()).toBe(false);
 
       ui.settingsOpen.set(true);
       fixture.detectChanges();
       await Promise.resolve();
-      expect(called()).toBe(true);
+      expect(wasCalled()).toBe(true);
     });
   });
 });

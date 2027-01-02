@@ -12,11 +12,16 @@ immediately on init.
 */
 @Directive({ selector: '[appInView]' })
 export class InViewDirective implements OnInit, OnDestroy {
-  readonly appInView = output<void>();
-
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private observer: IntersectionObserver | null = null;
   private fired = false;
+
+  readonly appInView = output<void>();
+
+  private disconnect(): void {
+    this.observer?.disconnect();
+    this.observer = null;
+  }
 
   ngOnInit(): void {
     if (typeof IntersectionObserver === 'undefined') {
@@ -37,10 +42,5 @@ export class InViewDirective implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.disconnect();
-  }
-
-  private disconnect(): void {
-    this.observer?.disconnect();
-    this.observer = null;
   }
 }

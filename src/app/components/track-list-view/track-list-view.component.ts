@@ -90,12 +90,18 @@ const ALL_COLUMNS: Column[] = [
   templateUrl: './track-list-view.component.html',
 })
 export class TrackListViewComponent implements OnInit {
-  protected readonly library = inject(LibraryService);
-  protected readonly playback = inject(PlaybackService);
   private readonly tauri = inject(TauriService);
   private readonly ctx = inject(ContextMenuService);
   private readonly convert = inject(ConvertService);
   private readonly ui = inject(UiService);
+
+  /**
+  Anchor row index for shift-click range selection.
+  */
+  private anchorIndex: number | null = null;
+
+  protected readonly library = inject(LibraryService);
+  protected readonly playback = inject(PlaybackService);
 
   /**
   All columns the user can choose from.
@@ -134,15 +140,12 @@ export class TrackListViewComponent implements OnInit {
   protected readonly selection = signal<Set<number>>(new Set<number>());
 
   /**
-  Anchor row index for shift-click range selection.
-  */
-  private anchorIndex: number | null = null;
-
-  /**
   Column-picker [⚙] popover. Lives on UiService so the shared
   shortcut guard (`shortcutsBlocked`) can see it.
   */
   protected readonly pickerOpen = this.ui.columnPickerOpen;
+
+  protected trackById = (_: number, row: TrackRow): number => row.id;
 
   constructor() {
     // Whatever replaces the list — a different playlist, a column-browser
@@ -157,10 +160,6 @@ export class TrackListViewComponent implements OnInit {
     });
   }
 
-  ngOnInit(): void {
-    void this.ui.guard(this.library.refreshTracks());
-  }
-
   private clearSelection(): void {
     if (this.selection().size > 0) this.selection.set(new Set());
     this.anchorIndex = null;
@@ -171,124 +170,6 @@ export class TrackListViewComponent implements OnInit {
     return ids
       .map((id) => ALL_COLUMNS.find((c) => c.id === id))
       .filter((c): c is Column => c !== undefined);
-  }
-
-  protected trackById = (_: number, row: TrackRow): number => row.id;
-
-  /**
-  Row classes: selection state wins; missing files are dimmed.
-  */
-  protected rowClass(t: TrackRow): string {
-    const base = 'flex h-[30px] cursor-pointer items-center px-4 text-body ';
-    const dim = t.missing ? 'opacity-50 ' : '';
-    if (this.isSelected(t)) return base + dim + 'mac-row-selected';
-    return base + dim + 'hover:bg-bg-elevated ' + (this.isCurrent(t) ? 'text-accent-text' : '');
-  }
-
-  /**
-  Tooltip explaining a dimmed row; null for healthy rows.
-  */
-  protected rowTitle(t: TrackRow): string | null {
-    return trackRowTitle(t);
-  }
-
-  protected isCurrent(t: TrackRow): boolean {
-    return isCurrentTrack(this.playback, t);
-  }
-
-  protected isSelected(t: TrackRow): boolean {
-    return this.selection().has(t.id);
-  }
-
-  protected isSortColumn(id: SortColumn): boolean {
-    return this.library.sort().column === id;
-  }
-
-  protected sortIndicator(id: SortColumn): string {
-    if (!this.isSortColumn(id)) return '';
-    return this.library.sort().descending ? '▼' : '▲';
-  }
-
-  protected async play(t: TrackRow): Promise<void> {
-    await this.playback.play(t.id);
-  }
-
-  protected async cycleSort(id: SortColumn): Promise<void> {
-    await this.library.cycleSort(id);
-  }
-
-  /**
-  Standard list-control selection semantics:
-  - plain click: replace with this row
-  - ctrl/cmd-click: toggle this row, anchor moves
-  - shift-click: range select from anchor to this row
-  */
-  protected onRowClick(index: number, t: TrackRow, event: MouseEvent): void {
-    const isMulti = event.ctrlKey || event.metaKey;
-    if (event.shiftKey && this.anchorIndex !== null) {
-      const tracks = this.library.tracks();
-      const [a, b] = [this.anchorIndex, index].sort((x, y) => x - y);
-      const next = new Set(this.selection());
-      // Clamped: the anchor is an index into a list that may have grown
-      // or shrunk since it was set (rows added, deleted, refreshed).
-      for (let i = Math.max(a, 0); i <= Math.min(b, tracks.length - 1); i += 1) {
-        next.add(tracks[i].id);
-      }
-      this.selection.set(next);
-      return;
-    }
-    if (isMulti) {
-      const next = new Set(this.selection());
-      if (next.has(t.id)) next.delete(t.id);
-      else next.add(t.id);
-      this.selection.set(next);
-      this.anchorIndex = index;
-      return;
-    }
-    this.selection.set(new Set([t.id]));
-    this.anchorIndex = index;
-  }
-
-  /**
-  The selected rows, in list order. Empty when nothing is picked.
-  */
-  protected selectedTracks(): TrackRow[] {
-    const ids = this.selection();
-    return ids.size === 0 ? [] : this.library.tracks().filter((t) => ids.has(t.id));
-  }
-
-  /**
-  List-wide keyboard shortcuts. Bound on document so they work
-  wherever focus sits inside the list, and suppressed while the user
-  is typing or a modal owns the screen — Delete in a text field
-  means "delete a character".
-  */
-  @HostListener('document:keydown', ['$event'])
-  onKeydown(event: KeyboardEvent): void {
-    if (
-      this.isTypingTarget(event.target) ||
-      this.ui.shortcutsBlocked() ||
-      this.ctx.open() !== null
-    ) {
-      return;
-    }
-
-    const isMulti = event.ctrlKey || event.metaKey;
-    if (isMulti && (event.key === 'a' || event.key === 'A')) {
-      event.preventDefault();
-      this.selectAll();
-      return;
-    }
-    if (event.key === 'Escape' && this.selection().size > 0) {
-      event.preventDefault();
-      this.clearSelection();
-      return;
-    }
-    if (event.key !== 'Delete' && event.key !== 'Backspace') return;
-    const targets = this.selectedTracks();
-    if (targets.length === 0) return;
-    event.preventDefault();
-    void this.deleteSelection(targets, event.shiftKey);
   }
 
   /**
@@ -303,10 +184,10 @@ export class TrackListViewComponent implements OnInit {
     confirmation, or with shift, drops the rows from the library and
     leaves the files alone.
   */
-  private async deleteSelection(targets: TrackRow[], shift: boolean): Promise<void> {
+  private async deleteSelection(targets: TrackRow[], isShift: boolean): Promise<void> {
     const active = this.library.activePlaylist();
     const isOwnPlaylist = active?.kind === 'regular' && !active.synced;
-    if (isOwnPlaylist && !shift) {
+    if (isOwnPlaylist && !isShift) {
       await this.ui.guard(
         this.library.removeTracksFromPlaylist(
           active.id,
@@ -328,17 +209,10 @@ export class TrackListViewComponent implements OnInit {
   */
   private isTypingTarget(target: EventTarget | null): boolean {
     const el = target as HTMLElement | null;
-    return el
-      ? el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true
-      : false;
-  }
-
-  protected selectAll(): void {
-    this.selection.set(new Set(this.library.tracks().map((t) => t.id)));
-    // Keep an anchor: onRowClick's shift branch needs one, and clearing
-    // it would make the next shift-click collapse the whole selection
-    // to the row that was clicked.
-    this.anchorIndex ??= 0;
+    return (
+      el !== null &&
+      (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true)
+    );
   }
 
   /**
@@ -360,22 +234,6 @@ export class TrackListViewComponent implements OnInit {
     });
   }
 
-  /**
-  Right-click resolves a context-menu item set scoped to the
-  effective selection — the clicked row plus any prior multi-selection
-  if it included the row, otherwise just the clicked row.
-  */
-  protected onRowContextMenu(t: TrackRow, event: MouseEvent): void {
-    let targets: TrackRow[];
-    if (this.selection().has(t.id)) {
-      targets = this.library.tracks().filter((r) => this.selection().has(r.id));
-    } else {
-      targets = [t];
-      this.selection.set(new Set([t.id]));
-    }
-    this.ctx.show(event, this.buildMenu(targets));
-  }
-
   private buildMenu(targets: TrackRow[]): ContextMenuItem[] {
     const isSingle = targets.length === 1;
     const t = targets[0];
@@ -393,7 +251,7 @@ export class TrackListViewComponent implements OnInit {
       {
         label: isSingle ? 'Play next' : `Play ${targets.length} next`,
         action: () => {
-          for (const target of [...targets].reverse()) this.playback.playNext(target);
+          for (const target of targets.toReversed()) this.playback.playNext(target);
         },
       },
       {
@@ -584,6 +442,150 @@ export class TrackListViewComponent implements OnInit {
     if (summary.failed.length > 0) {
       this.ui.lastError.set(describeFailures(summary.failed, 'delete'));
     }
+  }
+
+  ngOnInit(): void {
+    void this.ui.guard(this.library.refreshTracks());
+  }
+
+  /**
+  Row classes: selection state wins; missing files are dimmed.
+  */
+  protected rowClass(t: TrackRow): string {
+    const base = 'flex h-[30px] cursor-pointer items-center px-4 text-body ';
+    const dim = t.missing ? 'opacity-50 ' : '';
+    if (this.isSelected(t)) return base + dim + 'mac-row-selected';
+    return base + dim + 'hover:bg-bg-elevated ' + (this.isCurrent(t) ? 'text-accent-text' : '');
+  }
+
+  /**
+  Tooltip explaining a dimmed row; null for healthy rows.
+  */
+  protected rowTitle(t: TrackRow): string | null {
+    return trackRowTitle(t);
+  }
+
+  protected isCurrent(t: TrackRow): boolean {
+    return isCurrentTrack(this.playback, t);
+  }
+
+  protected isSelected(t: TrackRow): boolean {
+    return this.selection().has(t.id);
+  }
+
+  protected isSortColumn(id: SortColumn): boolean {
+    return this.library.sort().column === id;
+  }
+
+  protected sortIndicator(id: SortColumn): string {
+    if (!this.isSortColumn(id)) return '';
+    return this.library.sort().descending ? '▼' : '▲';
+  }
+
+  protected async play(t: TrackRow): Promise<void> {
+    await this.playback.play(t.id);
+  }
+
+  protected async cycleSort(id: SortColumn): Promise<void> {
+    await this.library.cycleSort(id);
+  }
+
+  /**
+  Standard list-control selection semantics:
+  - plain click: replace with this row
+  - ctrl/cmd-click: toggle this row, anchor moves
+  - shift-click: range select from anchor to this row
+  */
+  protected onRowClick(index: number, t: TrackRow, event: MouseEvent): void {
+    if (event.shiftKey && this.anchorIndex !== null) {
+      const tracks = this.library.tracks();
+      const [a, b] = [this.anchorIndex, index].toSorted((x, y) => x - y);
+      const next = new Set(this.selection());
+      // Clamped: the anchor is an index into a list that may have grown
+      // or shrunk since it was set (rows added, deleted, refreshed).
+      for (let i = Math.max(a, 0); i <= Math.min(b, tracks.length - 1); i += 1) {
+        next.add(tracks[i].id);
+      }
+      this.selection.set(next);
+      return;
+    }
+    const isMulti = event.ctrlKey || event.metaKey;
+    if (isMulti) {
+      const next = new Set(this.selection());
+      if (next.has(t.id)) next.delete(t.id);
+      else next.add(t.id);
+      this.selection.set(next);
+      this.anchorIndex = index;
+      return;
+    }
+    this.selection.set(new Set([t.id]));
+    this.anchorIndex = index;
+  }
+
+  /**
+  The selected rows, in list order. Empty when nothing is picked.
+  */
+  protected selectedTracks(): TrackRow[] {
+    const ids = this.selection();
+    return ids.size === 0 ? [] : this.library.tracks().filter((t) => ids.has(t.id));
+  }
+
+  /**
+  List-wide keyboard shortcuts. Bound on document so they work
+  wherever focus sits inside the list, and suppressed while the user
+  is typing or a modal owns the screen — Delete in a text field
+  means "delete a character".
+  */
+  @HostListener('document:keydown', ['$event'])
+  onKeydown(event: KeyboardEvent): void {
+    if (
+      this.isTypingTarget(event.target) ||
+      this.ui.shortcutsBlocked() ||
+      this.ctx.open() !== null
+    ) {
+      return;
+    }
+
+    const isMulti = event.ctrlKey || event.metaKey;
+    if (isMulti && (event.key === 'a' || event.key === 'A')) {
+      event.preventDefault();
+      this.selectAll();
+      return;
+    }
+    if (event.key === 'Escape' && this.selection().size > 0) {
+      event.preventDefault();
+      this.clearSelection();
+      return;
+    }
+    if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+    const targets = this.selectedTracks();
+    if (targets.length === 0) return;
+    event.preventDefault();
+    void this.deleteSelection(targets, event.shiftKey);
+  }
+
+  protected selectAll(): void {
+    this.selection.set(new Set(this.library.tracks().map((t) => t.id)));
+    // Keep an anchor: onRowClick's shift branch needs one, and clearing
+    // it would make the next shift-click collapse the whole selection
+    // to the row that was clicked.
+    this.anchorIndex ??= 0;
+  }
+
+  /**
+  Right-click resolves a context-menu item set scoped to the
+  effective selection — the clicked row plus any prior multi-selection
+  if it included the row, otherwise just the clicked row.
+  */
+  protected onRowContextMenu(t: TrackRow, event: MouseEvent): void {
+    let targets: TrackRow[];
+    if (this.selection().has(t.id)) {
+      targets = this.library.tracks().filter((r) => this.selection().has(r.id));
+    } else {
+      targets = [t];
+      this.selection.set(new Set([t.id]));
+    }
+    this.ctx.show(event, this.buildMenu(targets));
   }
 
   /**

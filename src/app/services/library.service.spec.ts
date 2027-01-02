@@ -18,7 +18,8 @@ function build(invoke: InvokeMock): {
     return () => undefined;
   });
   const emit = (event: string, payload: unknown = undefined) => {
-    for (const h of listeners.get(event) ?? []) h(payload);
+    const handlers = listeners.get(event) ?? [];
+    for (const h of handlers) h(payload);
   };
   const stubTauri = { invoke: invokeSpy, listen } as unknown as TauriService;
   const injector = Injector.create({
@@ -87,10 +88,7 @@ describe('LibraryService', () => {
   });
 
   it('refreshTracks() raises then clears the loading flag', async () => {
-    let release: (rows: unknown[]) => void = () => {};
-    const gate = new Promise<unknown[]>((resolve) => {
-      release = resolve;
-    });
+    const { promise: gate, resolve: release } = Promise.withResolvers<unknown[]>();
     const { svc } = build(() => gate);
 
     const pending = svc.refreshTracks();
@@ -135,7 +133,7 @@ describe('LibraryService', () => {
     svc.setSearch('  hello  ');
     expect(svc.search()).toBe('  hello  ');
     expect(svc.filters().search).toBe('hello');
-    svc.setSearch('   ');
+    svc.setSearch(' '.repeat(3));
     expect(svc.filters().search).toBeNull();
   });
 

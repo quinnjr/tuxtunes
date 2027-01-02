@@ -60,11 +60,11 @@ describe('SettingsConvertComponent', () => {
   });
 
   it('keeps the form disabled until the stored prefs have loaded, and rolls a failed save back', async () => {
-    let isFailLoad = true;
-    let isFailSave = false;
+    let shouldFailLoad = true;
+    let shouldFailSave = false;
     const { fixture, cmp } = setup(async (cmd) => {
-      if (cmd === 'get_convert_prefs' && isFailLoad) throw new Error('db locked');
-      if (cmd === 'set_convert_prefs' && isFailSave) throw new Error('db locked');
+      if (cmd === 'get_convert_prefs' && shouldFailLoad) throw new Error('db locked');
+      if (cmd === 'set_convert_prefs' && shouldFailSave) throw new Error('db locked');
       return defaultInvoke(cmd);
     });
     await settle();
@@ -74,13 +74,13 @@ describe('SettingsConvertComponent', () => {
     // whatever is really stored.
     expect(fieldset.disabled).toBe(true);
 
-    isFailLoad = false;
+    shouldFailLoad = false;
     await cmp.reload();
     await settle();
     fixture.detectChanges();
     expect(fieldset.disabled).toBe(false);
 
-    isFailSave = true;
+    shouldFailSave = true;
     await cmp.patch({ overwrite: true });
     await settle();
     expect(cmp.draft().overwrite).toBe(false);

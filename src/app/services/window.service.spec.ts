@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WindowService, coversMonitor, detectPlatform, platformFromOs } from './window.service';
+import { WindowService, doesCoverMonitor, detectPlatform, platformFromOs } from './window.service';
 
 /**
 Drives the real `@tauri-apps/api/window` through a stubbed
@@ -38,9 +38,9 @@ Maximized on a desktop with a panel: full width, not full height.
 const MAXIMIZED: Size = { width: 2560, height: 1400 };
 
 const g = globalThis as unknown as GlobalWithTauri;
-let internals: Internals;
-let state: { maximized: boolean; fullscreenCache: boolean; size: Size; os: string };
-let callbacks: Map<number, (payload: unknown) => void>;
+const internals = {} as Internals;
+const state = { maximized: false, fullscreenCache: false, size: NORMAL, os: 'linux' };
+const callbacks = new Map<number, (payload: unknown) => void>();
 
 /**
 The wire shape `mapMonitor` in @tauri-apps/api/window expects.
@@ -81,10 +81,10 @@ function create(): WindowService {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  callbacks = new Map();
-  state = { maximized: false, fullscreenCache: false, size: NORMAL, os: 'linux' };
+  callbacks.clear();
+  Object.assign(state, { maximized: false, fullscreenCache: false, size: NORMAL, os: 'linux' });
   let nextId = 1;
-  internals = {
+  Object.assign(internals, {
     transformCallback: vi.fn((cb: (payload: unknown) => void) => {
       const id = nextId;
       nextId += 1;
@@ -104,7 +104,7 @@ beforeEach(() => {
       return cmd === 'plugin:event|listen' ? 1 : undefined;
     }),
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-  };
+  });
   g.__TAURI_INTERNALS__ = internals;
   g.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: vi.fn() };
   g.isTauri = true;
@@ -141,11 +141,11 @@ describe('platformFromOs', () => {
   });
 });
 
-describe('coversMonitor', () => {
+describe('doesCoverMonitor', () => {
   it('is true only when the window is at least the monitor size', () => {
-    expect(coversMonitor(MONITOR, MONITOR)).toBe(true);
-    expect(coversMonitor(MAXIMIZED, MONITOR)).toBe(false);
-    expect(coversMonitor(MONITOR, null)).toBe(false);
+    expect(doesCoverMonitor(MONITOR, MONITOR)).toBe(true);
+    expect(doesCoverMonitor(MAXIMIZED, MONITOR)).toBe(false);
+    expect(doesCoverMonitor(MONITOR, null)).toBe(false);
   });
 });
 
@@ -326,9 +326,11 @@ describe('WindowService', () => {
     const gate: (() => void)[] = [];
     internals.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'plugin:window|is_maximized') {
-        const isSnapshot = state.maximized;
-        await new Promise<void>((resolve) => gate.push(resolve));
-        return isSnapshot;
+        const wasMaximized = state.maximized;
+        await new Promise<void>((resolve) => {
+          gate.push(resolve);
+        });
+        return wasMaximized;
       }
       if (cmd === 'plugin:window|is_fullscreen') return state.fullscreenCache;
       if (cmd === 'plugin:window|inner_size') return state.size;

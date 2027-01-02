@@ -53,11 +53,6 @@ export class TrackInfoComponent {
 
   protected readonly row = computed(this.#computeRow.bind(this));
 
-  #computeRow() {
-    const req = this.ui.trackInfo();
-    return req === null ? null : (this.library.tracksById().get(req.trackId) ?? null);
-  }
-
   constructor() {
     // Re-seed the form each time a (different) track is opened.
     effect(() => {
@@ -77,6 +72,11 @@ export class TrackInfoComponent {
             },
       );
     });
+  }
+
+  #computeRow() {
+    const req = this.ui.trackInfo();
+    return req === null ? null : (this.library.tracksById().get(req.trackId) ?? null);
   }
 
   @HostListener('document:keydown.escape')
@@ -138,8 +138,7 @@ function optText(value: string): string | null {
 }
 
 function optInt(value: string): number | null {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) return null;
-  const n = Number.parseInt(trimmed, 10);
-  return Number.isNaN(n) ? null : n;
+  // The leading digits, so "1999 remaster" still reads as 1999.
+  const digits = /^[+-]?\d+/.exec(value.trim())?.[0];
+  return digits === undefined ? null : Number(digits);
 }

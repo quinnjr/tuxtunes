@@ -45,8 +45,8 @@ A window fills its monitor when it is fullscreen. tao's Linux
 `is_fullscreen` only reflects our own `set_fullscreen` calls, never a
 WM-initiated change, so on Linux the size is the ground truth.
 */
-export function coversMonitor(size: PixelSize, monitor: PixelSize | null): boolean {
-  return monitor ? size.width >= monitor.width && size.height >= monitor.height : false;
+export function doesCoverMonitor(size: PixelSize, monitor: PixelSize | null): boolean {
+  return monitor !== null && size.width >= monitor.width && size.height >= monitor.height;
 }
 
 /**
@@ -63,6 +63,14 @@ a browser still renders.
 @Injectable({ providedIn: 'root' })
 export class WindowService {
   private readonly tauri = inject(TauriService);
+  private readonly win: Window | null = this.available ? getCurrentWindow() : null;
+
+  /**
+  Monotonic token so a slow, superseded state read cannot overwrite a newer one.
+  */
+  private refreshSeq = 0;
+  private resizeTimer: ReturnType<typeof setTimeout> | null = null;
+  private toggling = false;
 
   /**
   False under plain `ng serve` in a browser; every control hides.
@@ -90,15 +98,6 @@ export class WindowService {
   */
   readonly hairline = computed(this.#computeHairline.bind(this));
 
-  private readonly win: Window | null = this.available ? getCurrentWindow() : null;
-
-  /**
-  Monotonic token so a slow, superseded state read cannot overwrite a newer one.
-  */
-  private refreshSeq = 0;
-  private resizeTimer: ReturnType<typeof setTimeout> | null = null;
-  private toggling = false;
-
   constructor() {
     if (!this.win) return;
     void this.tauri
@@ -109,45 +108,6 @@ export class WindowService {
       });
     void this.refreshState();
     void this.win.onResized(() => this.scheduleRefresh());
-  }
-
-  async minimize(): Promise<void> {
-    await this.win?.minimize();
-  }
-
-  /**
-  The WM applies the change asynchronously and reports it back via
-  a resize event, which is what refreshes the signals; reading back
-  immediately would only return the pre-toggle state.
-  */
-  async toggleMaximize(): Promise<void> {
-    await this.win?.toggleMaximize();
-  }
-
-  async toggleFullscreen(): Promise<void> {
-    if (!this.win || this.toggling) return;
-    this.toggling = true;
-    try {
-      await this.win.setFullscreen(!this.fullscreen());
-    } finally {
-      this.toggling = false;
-    }
-  }
-
-  async close(): Promise<void> {
-    await this.win?.close();
-  }
-
-  /**
-  End the app. Goes through the backend rather than closing the
-  window so playback is stopped and what it owes the database is
-  written first — the same shutdown the tray's Quit item runs.
-  
-  Inert outside the Tauri webview, like every other control here.
-  */
-  async quit(): Promise<void> {
-    if (!this.available) return;
-    await this.tauri.invoke<void>('quit_app');
   }
 
   #computeCustomControls(): boolean {
@@ -193,13 +153,52 @@ export class WindowService {
   the cache never heard about it.
   */
   private resolveFullscreen(
-    reported: boolean,
-    maximized: boolean,
+    isReported: boolean,
+    isMaximized: boolean,
     size: PixelSize,
     monitor: Monitor | null,
   ): boolean {
-    if (this.platform() !== 'linux') return reported;
-    const isCovers = coversMonitor(size, monitor?.size ?? null);
-    return isCovers && (reported || !maximized);
+    if (this.platform() !== 'linux') return isReported;
+    const doesCover = doesCoverMonitor(size, monitor?.size ?? null);
+    return doesCover && (isReported || !isMaximized);
+  }
+
+  async minimize(): Promise<void> {
+    await this.win?.minimize();
+  }
+
+  /**
+  The WM applies the change asynchronously and reports it back via
+  a resize event, which is what refreshes the signals; reading back
+  immediately would only return the pre-toggle state.
+  */
+  async toggleMaximize(): Promise<void> {
+    await this.win?.toggleMaximize();
+  }
+
+  async toggleFullscreen(): Promise<void> {
+    if (!this.win || this.toggling) return;
+    this.toggling = true;
+    try {
+      await this.win.setFullscreen(!this.fullscreen());
+    } finally {
+      this.toggling = false;
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.win?.close();
+  }
+
+  /**
+  End the app. Goes through the backend rather than closing the
+  window so playback is stopped and what it owes the database is
+  written first — the same shutdown the tray's Quit item runs.
+  
+  Inert outside the Tauri webview, like every other control here.
+  */
+  async quit(): Promise<void> {
+    if (!this.available) return;
+    await this.tauri.invoke<void>('quit_app');
   }
 }

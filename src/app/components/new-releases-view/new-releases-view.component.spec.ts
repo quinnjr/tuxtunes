@@ -57,7 +57,7 @@ describe('NewReleasesViewComponent', () => {
   it('asks before the first check and starts one on click', async () => {
     const { el, stub } = await setup({ started: false });
     expect(el.querySelector('[data-testid="releases-intro"]')).not.toBeNull();
-    el.querySelector<HTMLButtonElement>('[data-testid="releases-intro"] button')!.click();
+    el.querySelector<HTMLButtonElement>(':scope [data-testid="releases-intro"] button')!.click();
     expect(stub.invoke).toHaveBeenCalledWith('check_new_releases');
   });
 
@@ -70,7 +70,7 @@ describe('NewReleasesViewComponent', () => {
     const { el, stub } = await setup({
       releases: [card(), card({ id: 'rg2', title: 'Sun', in_library: true })],
     });
-    const items = el.querySelectorAll('[data-testid="releases-grid"] li');
+    const items = el.querySelectorAll(':scope [data-testid="releases-grid"] li');
     expect(items.length).toBe(2);
     expect(items[0].textContent).toContain('Moon');
     expect(items[0].textContent).toContain('Oct 1, 2026');

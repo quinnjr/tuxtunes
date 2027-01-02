@@ -53,7 +53,7 @@ describe('NamePromptComponent', () => {
     ui.namePrompt.set({ title: 'New Playlist', initial: '', onSubmit });
     fixture.detectChanges();
     const input = el.querySelector('input')!;
-    input.value = '   ';
+    input.value = ' '.repeat(3);
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     el.querySelector('form')!.dispatchEvent(new Event('submit'));

@@ -21,10 +21,10 @@ import { formatMmSs } from '../../utils/time';
   templateUrl: './transport-bar.component.html',
 })
 export class TransportBarComponent {
-  protected readonly playback = inject(PlaybackService);
   private readonly library = inject(LibraryService);
   private readonly ui = inject(UiService);
 
+  protected readonly playback = inject(PlaybackService);
   protected readonly faPlay = faPlay;
   protected readonly faPause = faPause;
   protected readonly faStop = faStop;
@@ -49,6 +49,11 @@ export class TransportBarComponent {
   */
   protected readonly kindChip = computed(this.#computeKindChip.bind(this));
 
+  /**
+  Asset URL for the current track's cached cover, or null.
+  */
+  protected readonly coverUrl = computed(this.#computeCoverUrl.bind(this));
+
   #computeCurrentTrack() {
     const id = this.playback.currentTrackId();
     return id === null ? null : (this.library.tracksById().get(id) ?? null);
@@ -66,6 +71,11 @@ export class TransportBarComponent {
     return t?.kind ? t.kind.toUpperCase() : null;
   }
 
+  #computeCoverUrl(): string | null {
+    const path = this.playback.currentArtworkPath();
+    return path ? convertFileSrc(path) : null;
+  }
+
   /**
   Whether the active source is "lossless-tier" (≥ 24-bit or PCM in a
   lossless container). Used to color the quality chip — lossless gets
@@ -77,16 +87,6 @@ export class TransportBarComponent {
     if (t.bitDepth != null && t.bitDepth >= 24) return true;
     const kind = (t.kind ?? '').toLowerCase();
     return ['flac', 'wav', 'aiff', 'alac'].includes(kind);
-  }
-
-  /**
-  Asset URL for the current track's cached cover, or null.
-  */
-  protected readonly coverUrl = computed(this.#computeCoverUrl.bind(this));
-
-  #computeCoverUrl(): string | null {
-    const path = this.playback.currentArtworkPath();
-    return path ? convertFileSrc(path) : null;
   }
 
   protected async togglePlay(): Promise<void> {

@@ -21,8 +21,9 @@ import { formatMmSs } from '../../utils/time';
   templateUrl: './now-playing-panel.component.html',
 })
 export class NowPlayingPanelComponent {
-  protected readonly playback = inject(PlaybackService);
   private readonly library = inject(LibraryService);
+
+  protected readonly playback = inject(PlaybackService);
   protected readonly ui = inject(UiService);
 
   protected readonly currentTrack = computed(this.#computeCurrentTrack.bind(this));

@@ -14,14 +14,18 @@ import { isCurrentTrack, trackRowTitle } from '../../utils/track-row';
   templateUrl: './queue-view.component.html',
 })
 export class QueueViewComponent {
-  protected readonly playback = inject(PlaybackService);
   private readonly library = inject(LibraryService);
   private readonly ui = inject(UiService);
+
+  protected readonly playback = inject(PlaybackService);
 
   /**
   Warn glyph for a track whose file is not on disk.
   */
   protected readonly faTriangleExclamation = faTriangleExclamation;
+
+  protected readonly rowBtn =
+    'mac-btn h-6 w-6 text-text-muted opacity-0 transition hover:text-accent-text group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100';
 
   protected formatTime(ms: number): string {
     return formatMmSs(ms);
@@ -55,9 +59,6 @@ export class QueueViewComponent {
   protected clear(): void {
     this.playback.clearQueue();
   }
-
-  protected readonly rowBtn =
-    'mac-btn h-6 w-6 text-text-muted opacity-0 transition hover:text-accent-text group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100';
 
   protected rowClass(t: TrackRow): string {
     return (

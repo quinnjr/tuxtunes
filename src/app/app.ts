@@ -61,14 +61,34 @@ export class App implements OnInit {
   private readonly library = inject(LibraryService);
   private readonly playback = inject(PlaybackService);
   private readonly document = inject(DOCUMENT);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly appDestroyRef = inject(DestroyRef);
+
+  protected readonly ui = inject(UiService);
+  protected readonly win = inject(WindowService);
+
+  /**
+  Keyboard media keys while the window has focus. Desktops that grab
+  these keys globally route them through MPRIS and the webview never
+  sees them; this covers bare compositors, X11 without a settings
+  daemon, and Windows. WebKitGTK reports the single play/pause key as
+  `MediaPlay` (its toggle identity survives only in `event.code`),
+  Chromium as `MediaPlayPause`; both mean toggle, as they do for every
+  media-key daemon. Auto-repeat is ignored so a held key acts once.
+  */
+  readonly onMediaKey = (event: KeyboardEvent): void => {
+    const run = MEDIA_KEYS[event.key];
+    if (run === undefined) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    void run(this.playback);
+  };
 
   constructor() {
     // Capture phase: dialogs stop keydown propagation to keep their
     // text-entry shortcuts local, and a bubble-phase HostListener
     // would never see a transport key pressed while one is open.
     this.document.addEventListener('keydown', this.onMediaKey, { capture: true });
-    this.destroyRef.onDestroy(() =>
+    this.appDestroyRef.onDestroy(() =>
       this.document.removeEventListener('keydown', this.onMediaKey, { capture: true }),
     );
     // Restore before the children mount: the track list fetches on
@@ -76,8 +96,6 @@ export class App implements OnInit {
     this.restoreView();
     effect(() => this.saveView());
   }
-  protected readonly ui = inject(UiService);
-  protected readonly win = inject(WindowService);
 
   private restoreView(): void {
     const saved = readSavedView();
@@ -120,23 +138,6 @@ export class App implements OnInit {
   }
 
   /**
-  Keyboard media keys while the window has focus. Desktops that grab
-  these keys globally route them through MPRIS and the webview never
-  sees them; this covers bare compositors, X11 without a settings
-  daemon, and Windows. WebKitGTK reports the single play/pause key as
-  `MediaPlay` (its toggle identity survives only in `event.code`),
-  Chromium as `MediaPlayPause`; both mean toggle, as they do for every
-  media-key daemon. Auto-repeat is ignored so a held key acts once.
-  */
-  readonly onMediaKey = (event: KeyboardEvent): void => {
-    const run = MEDIA_KEYS[event.key];
-    if (run === undefined) return;
-    event.preventDefault();
-    if (event.repeat) return;
-    void run(this.playback);
-  };
-
-  /**
   F11 toggles fullscreen on Linux and Windows. The caption button's
   Alt-click does the same, but many Linux window managers grab
   Alt+click for their own move/resize before the webview sees it,
@@ -166,7 +167,7 @@ export class App implements OnInit {
     ) {
       return;
     }
-    const selection = globalThis.getSelection();
+    const selection = getSelection();
     if (selection !== null && !selection.isCollapsed && selection.toString().length > 0) {
       return;
     }

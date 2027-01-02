@@ -19,16 +19,6 @@ import { UiService } from '../../services/ui.service';
   templateUrl: './device-detail.component.html',
 })
 export class DeviceDetailComponent {
-  protected readonly ui = inject(UiService);
-  protected readonly devices = inject(DeviceService);
-  protected readonly library = inject(LibraryService);
-
-  /**
-  Whether the raw sync log is expanded.
-  */
-  protected readonly logOpen = signal(false);
-  protected readonly location = deviceLocation;
-
   /**
   Selection as the user has left it, ahead of the round-trip.
   
@@ -39,14 +29,15 @@ export class DeviceDetailComponent {
   */
   readonly #pending = signal<{ deviceId: number; selection: SelectionEntry[] } | null>(null);
 
-  /**
-  The selection to render and to build the next edit from.
-  */
-  #currentSelection(device: Device): SelectionEntry[] {
-    const pending = this.#pending();
-    return pending?.deviceId === device.id ? pending.selection : device.selection;
-  }
+  protected readonly ui = inject(UiService);
+  protected readonly devices = inject(DeviceService);
+  protected readonly library = inject(LibraryService);
 
+  /**
+  Whether the raw sync log is expanded.
+  */
+  protected readonly logOpen = signal(false);
+  protected readonly location = deviceLocation;
   protected readonly device = computed<Device | undefined>(this.#computeDevice.bind(this));
   /**
   Playlists and smart playlists, flat; folders cannot be synced.
@@ -67,6 +58,21 @@ export class DeviceDetailComponent {
   protected readonly warnings = computed(this.#computeWarnings.bind(this));
   protected readonly lastComplete = computed(this.#computeComplete.bind(this));
   protected readonly lastError = computed(this.#computeError.bind(this));
+
+  /**
+  The app already has one byte formatter; a second one that
+  disagreed (1000-based "GB" vs 1024-based "GiB") would show two
+  different sizes for the same number in one window.
+  */
+  protected readonly bytes = formatByteSize;
+
+  /**
+  The selection to render and to build the next edit from.
+  */
+  #currentSelection(device: Device): SelectionEntry[] {
+    const pending = this.#pending();
+    return pending?.deviceId === device.id ? pending.selection : device.selection;
+  }
 
   #computeDevice(): Device | undefined {
     return this.devices.byId(this.ui.activeDeviceId());
@@ -116,6 +122,15 @@ export class DeviceDetailComponent {
       : Math.round(((total - free) / total) * 100);
   }
 
+  async #sendSelection(deviceId: number, selection: SelectionEntry[]): Promise<void> {
+    try {
+      await this.devices.updateSelection(deviceId, selection);
+    } finally {
+      // Drop the override only if nothing newer replaced it.
+      if (this.#pending()?.selection === selection) this.#pending.set(null);
+    }
+  }
+
   protected isSelected(playlist: Playlist): boolean {
     const device = this.device();
     if (!device) return false;
@@ -143,12 +158,7 @@ export class DeviceDetailComponent {
     // Record the intent before the round-trip so a second click builds
     // on it rather than on the stale server copy.
     this.#pending.set({ deviceId: device.id, selection: next });
-    void this.ui.guard(
-      this.devices.updateSelection(device.id, next).finally(() => {
-        // Drop the override only if nothing newer replaced it.
-        if (this.#pending()?.selection === next) this.#pending.set(null);
-      }),
-    );
+    void this.ui.guard(this.#sendSelection(device.id, next));
   }
 
   protected selectedCount(): number {
@@ -178,14 +188,14 @@ export class DeviceDetailComponent {
     this.logOpen.update((v) => !v);
   }
 
-  protected setMirrorDeletes(device: Device, value: boolean): void {
+  protected setMirrorDeletes(device: Device, shouldMirror: boolean): void {
     void this.ui.guard(
       this.devices.updateSettings(device.id, {
         name: device.name,
         root_path: device.rootPath,
         layout_template: device.layoutTemplate,
         auto_sync: device.autoSync,
-        mirror_deletes: value,
+        mirror_deletes: shouldMirror,
         write_playlist_objects: device.writePlaylistObjects,
       }),
     );
@@ -194,11 +204,4 @@ export class DeviceDetailComponent {
   protected onMirrorDeletesChange(device: Device, event: Event): void {
     this.setMirrorDeletes(device, (event.target as HTMLInputElement).checked);
   }
-
-  /**
-  The app already has one byte formatter; a second one that
-  disagreed (1000-based "GB" vs 1024-based "GiB") would show two
-  different sizes for the same number in one window.
-  */
-  protected readonly bytes = formatByteSize;
 }

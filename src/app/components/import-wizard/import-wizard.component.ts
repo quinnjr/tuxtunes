@@ -27,30 +27,12 @@ interface PathRow {
   templateUrl: './import-wizard.component.html',
 })
 export class ImportWizardComponent {
-  protected readonly sync = inject(SyncService);
   private readonly ui = inject(UiService);
-  protected readonly open = inject(UiService).importWizardOpen;
-
   private readonly logBox = viewChild<ElementRef<HTMLElement>>('logBox');
   private readonly pinned = signal(true);
 
-  constructor() {
-    // Autoscroll to the newest line while the user is pinned to the bottom.
-    effect(() => {
-      this.sync.logLines(); // track new lines
-      if (!this.pinned()) return;
-      const el = this.logBox()?.nativeElement;
-      if (el) requestAnimationFrame(() => (el.scrollTop = el.scrollHeight));
-    });
-  }
-
-  protected onLogScroll(): void {
-    const el = this.logBox()?.nativeElement;
-    if (!el) return;
-    // Re-pin when the user scrolls back to within ~24px of the bottom.
-    this.pinned.set(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
-  }
-
+  protected readonly sync = inject(SyncService);
+  protected readonly open = inject(UiService).importWizardOpen;
   protected readonly step = signal<WizardStep>('pick');
   protected readonly filePath = signal('');
   protected readonly name = signal('iTunes Library');
@@ -83,6 +65,23 @@ export class ImportWizardComponent {
     'last_skipped',
     'loved',
   ];
+
+  constructor() {
+    // Autoscroll to the newest line while the user is pinned to the bottom.
+    effect(() => {
+      this.sync.logLines(); // track new lines
+      if (!this.pinned()) return;
+      const el = this.logBox()?.nativeElement;
+      if (el) requestAnimationFrame(() => (el.scrollTop = el.scrollHeight));
+    });
+  }
+
+  protected onLogScroll(): void {
+    const el = this.logBox()?.nativeElement;
+    if (!el) return;
+    // Re-pin when the user scrolls back to within ~24px of the bottom.
+    this.pinned.set(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
+  }
 
   hide(): void {
     this.open.set(false);

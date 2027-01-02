@@ -31,7 +31,8 @@ function build(
     for (let i = 0; i < 20; i += 1) await Promise.resolve();
   })();
   const emit = (event: string, payload: unknown) => {
-    for (const h of listeners.get(event) ?? []) h(payload);
+    const handlers = listeners.get(event) ?? [];
+    for (const h of handlers) h(payload);
   };
   return { svc, invoke, ready, emit };
 }
@@ -229,16 +230,12 @@ describe('ConvertService', () => {
 
   it('serialises saves so the last reply is the last write', async () => {
     const order: number[] = [];
-    let resolveFirst: (v: unknown) => void = () => {};
+    const { promise: first, resolve: resolveFirst } = Promise.withResolvers<unknown>();
     const { svc, ready } = build((cmd, args) => {
       if (cmd !== 'set_convert_prefs') return Promise.resolve(undefined);
       const prefs = (args?.['prefs'] as ConvertPrefsLike).flac.compression_level;
       order.push(prefs);
-      return prefs === 1
-        ? new Promise((resolve) => {
-            resolveFirst = resolve;
-          })
-        : Promise.resolve(args?.['prefs']);
+      return prefs === 1 ? first : Promise.resolve(args?.['prefs']);
     });
     await ready;
     const a = svc.savePrefs({

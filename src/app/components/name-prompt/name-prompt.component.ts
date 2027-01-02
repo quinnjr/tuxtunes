@@ -23,11 +23,11 @@ Small modal that asks for a single name — the in-app replacement for
   templateUrl: './name-prompt.component.html',
 })
 export class NamePromptComponent {
+  private readonly input = viewChild<ElementRef<HTMLInputElement>>('nameInput');
+
   protected readonly ui = inject(UiService);
 
   protected readonly value = signal('');
-
-  private readonly input = viewChild<ElementRef<HTMLInputElement>>('nameInput');
 
   constructor() {
     // Each newly opened prompt starts from its own initial value and

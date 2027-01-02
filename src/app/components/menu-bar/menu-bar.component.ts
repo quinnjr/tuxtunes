@@ -49,6 +49,8 @@ export class MenuBarComponent implements OnDestroy {
   private readonly library = inject(LibraryService);
   private readonly ui = inject(UiService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private focusTimer: ReturnType<typeof setTimeout> | null = null;
+
   protected readonly win = inject(WindowService);
 
   protected readonly faPlus = faPlus;
@@ -63,8 +65,6 @@ export class MenuBarComponent implements OnDestroy {
   Which top-level menu is open, if any. Null closes every dropdown.
   */
   protected readonly openMenu = signal<MenuId | null>(null);
-
-  private focusTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     // Mirror the open dropdown into UiService so the shared shortcut
@@ -90,10 +90,6 @@ export class MenuBarComponent implements OnDestroy {
     });
   }
 
-  ngOnDestroy(): void {
-    if (this.focusTimer !== null) clearTimeout(this.focusTimer);
-  }
-
   /**
   The trigger button for a menu, so close can hand focus back.
   */
@@ -101,6 +97,29 @@ export class MenuBarComponent implements OnDestroy {
     return this.host.nativeElement.querySelector<HTMLElement>(
       `[data-menu-trigger="${CSS.escape(menu)}"]`,
     );
+  }
+
+  /**
+  Say which files were skipped. Without this a selection of
+  unreadable files closes the dialog and does nothing at all, which
+  reads as a broken app.
+  */
+  private reportSkipped(failed: string[], handled: number): void {
+    if (failed.length === 0) return;
+    const [first] = failed;
+    // Either separator: Windows paths come back with backslashes.
+    const name = first.split(/[\\/]/).pop() ?? first;
+    const rest = failed.length - 1;
+    const tail = rest > 0 ? ` and ${rest} more` : '';
+    this.ui.lastError.set(
+      handled === 0
+        ? `Could not read ${name}${tail}.`
+        : `Added ${handled}; could not read ${name}${tail}.`,
+    );
+  }
+
+  ngOnDestroy(): void {
+    if (this.focusTimer !== null) clearTimeout(this.focusTimer);
   }
 
   protected toggle(menu: MenuId): void {
@@ -115,21 +134,20 @@ export class MenuBarComponent implements OnDestroy {
     // Conditional: a menu item action may open a modal in the same tick,
     // which moves focus into itself — restoring here would pull focus
     // back out from behind it.
-    if (menu !== null) {
-      const trigger = this.trigger(menu);
-      const doc = this.host.nativeElement.ownerDocument;
-      queueMicrotask(() => {
-        if (
-          doc.activeElement !== doc.body ||
-          trigger === null ||
-          !trigger.isConnected ||
-          trigger.closest('[inert]') !== null
-        ) {
-          return;
-        }
-        trigger.focus();
-      });
-    }
+    if (menu === null) return;
+    const trigger = this.trigger(menu);
+    const doc = this.host.nativeElement.ownerDocument;
+    queueMicrotask(() => {
+      if (
+        trigger === null ||
+        doc.activeElement !== doc.body ||
+        !trigger.isConnected ||
+        trigger.closest('[inert]') !== null
+      ) {
+        return;
+      }
+      trigger.focus();
+    });
   }
 
   /**
@@ -189,25 +207,6 @@ export class MenuBarComponent implements OnDestroy {
     const summary = await this.ui.guard(this.library.addFolderFromPicker());
     if (summary === null || summary === undefined) return;
     this.reportSkipped(summary.failed, summary.added + summary.skipped);
-  }
-
-  /**
-  Say which files were skipped. Without this a selection of
-  unreadable files closes the dialog and does nothing at all, which
-  reads as a broken app.
-  */
-  private reportSkipped(failed: string[], handled: number): void {
-    if (failed.length === 0) return;
-    const [first] = failed;
-    // Either separator: Windows paths come back with backslashes.
-    const name = first.split(/[\\/]/).pop() ?? first;
-    const rest = failed.length - 1;
-    const tail = rest > 0 ? ` and ${rest} more` : '';
-    this.ui.lastError.set(
-      handled === 0
-        ? `Could not read ${name}${tail}.`
-        : `Added ${handled}; could not read ${name}${tail}.`,
-    );
   }
 
   protected async exit(): Promise<void> {

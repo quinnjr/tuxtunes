@@ -22,7 +22,8 @@ function build(invoke: InvokeMock): {
     return () => undefined;
   });
   const emit = (event: string, payload: unknown = undefined) => {
-    for (const h of listeners.get(event) ?? []) h(payload);
+    const handlers = listeners.get(event) ?? [];
+    for (const h of handlers) h(payload);
   };
   const stubTauri = { invoke: invokeSpy, listen } as unknown as TauriService;
   const injector = Injector.create({

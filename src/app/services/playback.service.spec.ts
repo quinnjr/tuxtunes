@@ -56,7 +56,8 @@ function build(
   })();
 
   const emit: Harness['emit'] = (event, payload) => {
-    for (const handler of listeners.get(event) ?? []) handler(payload);
+    const handlers = listeners.get(event) ?? [];
+    for (const handler of handlers) handler(payload);
   };
 
   return { svc, library: injector.get(LibraryService), invoke: invokeSpy, emit, ready };
@@ -122,9 +123,9 @@ describe('PlaybackService', () => {
   });
 
   it('play() success clears a previous error; non-missing errors do not flag rows', async () => {
-    let isFail = true;
+    let shouldFail = true;
     const harness = build(async (cmd) => {
-      if (cmd === 'play_track' && isFail) throw new Error('engine down');
+      if (cmd === 'play_track' && shouldFail) throw new Error('engine down');
       return [];
     });
     await harness.ready;
@@ -133,7 +134,7 @@ describe('PlaybackService', () => {
     await harness.svc.play(42);
     expect(harness.svc.lastError()).toBe('engine down');
     expect(library.tracks()[0].missing).toBe(false);
-    isFail = false;
+    shouldFail = false;
     await harness.svc.play(42);
     expect(harness.svc.lastError()).toBeNull();
   });
@@ -824,10 +825,7 @@ describe('PlaybackService', () => {
   });
 
   it('next() skip-walk aborts when a newer play() supersedes it mid-walk', async () => {
-    let resolveDeferred: (() => void) | undefined;
-    const deferred = new Promise<void>((resolve) => {
-      resolveDeferred = resolve;
-    });
+    const { promise: deferred, resolve: resolveDeferred } = Promise.withResolvers<void>();
     const harness = build(async (cmd, args) => {
       if (cmd === 'play_track') {
         const trackId = (args as { trackId: number }).trackId;
@@ -848,7 +846,7 @@ describe('PlaybackService', () => {
     // Let the walk reach the awaited (deferred) play_track(2) call.
     for (let i = 0; i < 6; i += 1) await Promise.resolve();
     await harness.svc.play(99);
-    resolveDeferred?.();
+    resolveDeferred();
     expect(await nextResult).toBeNull();
     expect(harness.invoke).not.toHaveBeenCalledWith('play_track', { trackId: 3 });
   });
@@ -923,10 +921,7 @@ describe('PlaybackService', () => {
     });
 
     it('does not bring back a queue the user cleared mid-walk', async () => {
-      let release: (() => void) | undefined;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
       const harness = offlineHarness((id) => (id === 1 ? gate : undefined));
       await harness.ready;
       harness.svc.enqueue(nas(1));
@@ -934,7 +929,7 @@ describe('PlaybackService', () => {
       const walk = harness.svc.next(null);
       for (let i = 0; i < 6; i += 1) await Promise.resolve();
       harness.svc.clearQueue();
-      release?.();
+      release();
       expect(await walk).toBeNull();
       expect(harness.svc.queue()).toEqual([]);
     });

@@ -13,23 +13,21 @@ persisted to localStorage. "system" tracks the OS
 */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
-  readonly mode = signal<ColorMode>(initialMode());
-
   /**
   Whether the OS currently prefers dark; kept live via matchMedia.
   */
-  readonly #systemDark = signal(prefersDark());
+  readonly #systemDark = signal(isDarkPreferred());
+
+  readonly #onSystemChange = (e: MediaQueryListEvent): void => {
+    this.#systemDark.set(e.matches);
+  };
+
+  readonly mode = signal<ColorMode>(initialMode());
 
   /**
   The actual theme applied to the document.
   */
   readonly resolved = computed<'light' | 'dark'>(this.#computeResolved.bind(this));
-
-  #computeResolved(): 'light' | 'dark' {
-    const mode = this.mode();
-    if (mode === 'system') return this.#systemDark() ? 'dark' : 'light';
-    return mode;
-  }
 
   constructor() {
     globalThis
@@ -52,13 +50,15 @@ export class ThemeService {
     });
   }
 
+  #computeResolved(): 'light' | 'dark' {
+    const mode = this.mode();
+    if (mode === 'system') return this.#systemDark() ? 'dark' : 'light';
+    return mode;
+  }
+
   set(mode: ColorMode): void {
     this.mode.set(mode);
   }
-
-  readonly #onSystemChange = (e: MediaQueryListEvent): void => {
-    this.#systemDark.set(e.matches);
-  };
 }
 
 function initialMode(): ColorMode {
@@ -73,6 +73,6 @@ function initialMode(): ColorMode {
   return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
 }
 
-function prefersDark(): boolean {
+function isDarkPreferred(): boolean {
   return globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true;
 }

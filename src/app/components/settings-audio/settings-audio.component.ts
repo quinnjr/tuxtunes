@@ -39,6 +39,30 @@ export class SettingsAudioComponent implements OnInit {
     { id: 'album', label: 'Album gain' },
   ] as const;
 
+  /**
+  `apply()` with the failure reported; true on success.
+  */
+  private async applyOrRollback(): Promise<boolean> {
+    return (await this.ui.guard(this.apply())) !== null;
+  }
+
+  /**
+  Push the current draft to the backend. The backend persists the
+  three keys atomically — selected_device_id, exclusive, replaygain
+  — so a partial update never produces an inconsistent state.
+  */
+  private async apply(): Promise<void> {
+    const id = this.selectedId();
+    if (!id) return;
+    await this.tauri.invoke<void>('set_audio_device', {
+      args: {
+        device_id: id,
+        exclusive: this.exclusive(),
+        replaygain_mode: this.replayGainMode(),
+      },
+    });
+  }
+
   ngOnInit(): void {
     void this.ui.guard(this.refresh());
   }
@@ -69,38 +93,14 @@ export class SettingsAudioComponent implements OnInit {
   }
 
   protected async toggleExclusive(): Promise<void> {
-    const isPrevious = this.exclusive();
-    this.exclusive.set(!isPrevious);
-    if (this.selectedId() && !(await this.applyOrRollback())) this.exclusive.set(isPrevious);
+    const wasExclusive = this.exclusive();
+    this.exclusive.set(!wasExclusive);
+    if (this.selectedId() && !(await this.applyOrRollback())) this.exclusive.set(wasExclusive);
   }
 
   protected async setReplayGain(mode: ReplayGainMode): Promise<void> {
     const previous = this.replayGainMode();
     this.replayGainMode.set(mode);
     if (this.selectedId() && !(await this.applyOrRollback())) this.replayGainMode.set(previous);
-  }
-
-  /**
-  `apply()` with the failure reported; true on success.
-  */
-  private async applyOrRollback(): Promise<boolean> {
-    return (await this.ui.guard(this.apply())) !== null;
-  }
-
-  /**
-  Push the current draft to the backend. The backend persists the
-  three keys atomically — selected_device_id, exclusive, replaygain
-  — so a partial update never produces an inconsistent state.
-  */
-  private async apply(): Promise<void> {
-    const id = this.selectedId();
-    if (!id) return;
-    await this.tauri.invoke<void>('set_audio_device', {
-      args: {
-        device_id: id,
-        exclusive: this.exclusive(),
-        replaygain_mode: this.replayGainMode(),
-      },
-    });
   }
 }

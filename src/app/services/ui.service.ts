@@ -59,7 +59,7 @@ export const PLAYLIST_ALBUM_SORT_KEYS: readonly PlaylistAlbumSortKey[] = [
 /**
 Newest / highest first is the natural reading for these.
 */
-export function defaultDescending(key: PlaylistAlbumSortKey): boolean {
+export function isDescendingByDefault(key: PlaylistAlbumSortKey): boolean {
   return key === 'year' || key === 'rating' || key === 'dateAdded';
 }
 
@@ -72,12 +72,16 @@ export type SettingsTab =
 /**
 Whether the column browser and search box apply to `view`.
 */
-export function filtersLibrary(view: LibraryView): boolean {
+export function doesFilterLibrary(view: LibraryView): boolean {
   return view !== 'queue' && view !== 'releases';
 }
 
 @Injectable({ providedIn: 'root' })
 export class UiService {
+  static readonly ERROR_VISIBLE_MS = 6000;
+
+  private errorTimer: ReturnType<typeof setTimeout> | null = null;
+
   readonly importWizardOpen = signal(false);
   readonly preferencesOpen = signal(false);
 
@@ -97,17 +101,6 @@ export class UiService {
   Top-level view selection. Drives main-content's active component.
   */
   readonly libraryView = signal<LibraryView>('tracks');
-
-  /**
-  Single owner for the "queue implies browser closed" invariant: the
-  column browser filters the library list, not the queue (or the new
-  releases feed), so leaving it open over either would imply a
-  filtering that is not applied.
-  */
-  setLibraryView(view: LibraryView): void {
-    this.libraryView.set(view);
-    if (!filtersLibrary(view)) this.columnBrowserOpen.set(false);
-  }
 
   /**
   Presentation of the active playlist; sticky across playlists.
@@ -172,18 +165,6 @@ export class UiService {
   */
   readonly anyModalOpen = computed(this.#computeAnyModalOpen.bind(this));
 
-  #computeAnyModalOpen(): boolean {
-    return (
-      this.importWizardOpen() ||
-      this.preferencesOpen() ||
-      this.settingsOpen() ||
-      this.smartEditor() !== null ||
-      this.namePrompt() !== null ||
-      this.confirm() !== null ||
-      this.trackInfo() !== null
-    );
-  }
-
   /**
   Whether a menu-bar dropdown is open. Written by `MenuBarComponent`.
   A dropdown must not make the shell inert, but document-level list
@@ -198,10 +179,6 @@ export class UiService {
   */
   readonly shortcutsBlocked = computed(this.#computeShortcutsBlocked.bind(this));
 
-  #computeShortcutsBlocked(): boolean {
-    return this.anyModalOpen() || this.menubarOpen() || this.columnPickerOpen();
-  }
-
   /**
   The track list's column-picker popover. Owned by the track list, but
   surfaced here so the shared shortcut guard can see it.
@@ -214,8 +191,47 @@ export class UiService {
   automatically after a few seconds or on the next `clearError()`.
   */
   readonly lastError = signal<string | null>(null);
-  private errorTimer: ReturnType<typeof setTimeout> | null = null;
-  static readonly ERROR_VISIBLE_MS = 6000;
+
+  #computeAnyModalOpen(): boolean {
+    return (
+      this.importWizardOpen() ||
+      this.preferencesOpen() ||
+      this.settingsOpen() ||
+      this.smartEditor() !== null ||
+      this.namePrompt() !== null ||
+      this.confirm() !== null ||
+      this.trackInfo() !== null
+    );
+  }
+
+  #computeShortcutsBlocked(): boolean {
+    return this.anyModalOpen() || this.menubarOpen() || this.columnPickerOpen();
+  }
+
+  private setError(message: string | null): void {
+    if (this.errorTimer !== null) {
+      clearTimeout(this.errorTimer);
+      this.errorTimer = null;
+    }
+    this.lastError.set(message);
+    if (message !== null) {
+      this.errorTimer = setTimeout(() => {
+        this.lastError.set(null);
+        this.errorTimer = null;
+      }, UiService.ERROR_VISIBLE_MS);
+    }
+  }
+
+  /**
+  Single owner for the "queue implies browser closed" invariant: the
+  column browser filters the library list, not the queue (or the new
+  releases feed), so leaving it open over either would imply a
+  filtering that is not applied.
+  */
+  setLibraryView(view: LibraryView): void {
+    this.libraryView.set(view);
+    if (!doesFilterLibrary(view)) this.columnBrowserOpen.set(false);
+  }
 
   reportError(error: unknown): void {
     this.setError(toErrorMessage(error));
@@ -246,19 +262,5 @@ export class UiService {
   async pickDirectory(): Promise<string | null> {
     const picked = await this.guard(dialogOpen({ directory: true, multiple: false }));
     return typeof picked === 'string' ? picked : null;
-  }
-
-  private setError(message: string | null): void {
-    if (this.errorTimer !== null) {
-      clearTimeout(this.errorTimer);
-      this.errorTimer = null;
-    }
-    this.lastError.set(message);
-    if (message !== null) {
-      this.errorTimer = setTimeout(() => {
-        this.lastError.set(null);
-        this.errorTimer = null;
-      }, UiService.ERROR_VISIBLE_MS);
-    }
   }
 }

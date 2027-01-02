@@ -200,6 +200,71 @@ export class LibraryService implements OnDestroy {
   */
   readonly #ingested = new Map<number, IngestCompleteRaw>();
 
+  /**
+  Number of in-flight `refreshTracks()` loads. A counter, not a
+  boolean: a search debounce, a column-browser click, and a playlist
+  switch can overlap, and the first to finish must not clear the flag
+  while the others are still loading.
+  */
+  readonly #pendingLoads = signal(0);
+
+  readonly stats = signal<LibraryStats | null>(null);
+  readonly tracks = signal<TrackRow[]>([]);
+  readonly albums = signal<AlbumSummary[]>([]);
+  readonly artists = signal<ArtistSummary[]>([]);
+  readonly playlists = signal<Playlist[]>([]);
+
+  /**
+  Playlist currently shown in the track list, or null for the whole
+  library. When set, `refreshTracks()` loads the playlist's tracks
+  (in playlist order) instead of running the filtered library query.
+  */
+  readonly activePlaylistId = signal<number | null>(null);
+  readonly activePlaylist = computed(this.#computeActivePlaylist.bind(this));
+
+  /**
+  Whether a playlist (rather than the library or queue) is open.
+  */
+  readonly hasActivePlaylist = computed(this.#computeHasActivePlaylist.bind(this));
+
+  /**
+  Active column-browser + search filters. Drives refreshTracks().
+  */
+  readonly filters = signal<TrackFilters>({ ...EMPTY_FILTERS });
+
+  /**
+  Whether anything is narrowing the list (search box or column
+  browser). The track list uses this to pick the right empty state:
+  "nothing matched your filters" vs "your library is empty".
+  */
+  readonly hasActiveFilters = computed(this.#computeHasActiveFilters.bind(this));
+
+  /**
+  Active sort spec. Header clicks in the track list mutate this.
+  */
+  readonly sort = signal<TrackSort>({ ...DEFAULT_SORT });
+
+  /**
+  O(1) id → track lookup, derived from `tracks`. Rebuilt once per
+  `tracks` mutation and cached for every subsequent read, which keeps
+  `currentTrack`-style computeds constant-time even at 100K+ tracks.
+  */
+  readonly tracksById = computed(this.#computeTracksById.bind(this));
+
+  /**
+  Convenience: the search slot of `filters`, surfaced as a writable
+  signal so the search input doesn't need to know about the rest of
+  the filter shape. Setting this updates `filters` immutably.
+  */
+  readonly search = signal<string>('');
+
+  /**
+  True while `refreshTracks()` is in flight. The track list uses it to
+  tell "still fetching" apart from "this filter matched nothing", which
+  otherwise both render as an empty list.
+  */
+  readonly loading = computed(this.#computeLoading.bind(this));
+
   constructor() {
     // The backend polls the database for commits made by other
     // processes (tuxtunes-cli, direct edits) and emits this event.
@@ -241,15 +306,6 @@ export class LibraryService implements OnDestroy {
       });
   }
 
-  ngOnDestroy(): void {
-    this.#unlistenExternal?.();
-    this.#unlistenExternal = null;
-    this.#unlistenIngest?.();
-    this.#unlistenIngest = null;
-    this.#unlistenConsolidate?.();
-    this.#unlistenConsolidate = null;
-  }
-
   /**
   Record an ingest result and fold it into the loaded rows.
   
@@ -274,119 +330,39 @@ export class LibraryService implements OnDestroy {
   */
   #withIngestResults(rows: TrackRow[]): TrackRow[] {
     if (this.#ingested.size === 0) return rows;
-    let isChanged = false;
+    let hasChanged = false;
     const next = rows.map((row) => {
       const e = this.#ingested.get(row.id);
       if (!e || row.filePath === e.managed_path) return row;
-      isChanged = true;
+      hasChanged = true;
       // Only the path: `artwork_path` on the event is the sidecar
       // written next to the audio file, which the asset protocol will
       // not serve. The row's artwork comes from the $APPDATA cache that
       // resolve_track_artwork fills.
       return { ...row, filePath: e.managed_path };
     });
-    return isChanged ? next : rows;
+    return hasChanged ? next : rows;
   }
-
-  readonly stats = signal<LibraryStats | null>(null);
-  readonly tracks = signal<TrackRow[]>([]);
-  readonly albums = signal<AlbumSummary[]>([]);
-  readonly artists = signal<ArtistSummary[]>([]);
-  readonly playlists = signal<Playlist[]>([]);
-
-  /**
-  Playlist currently shown in the track list, or null for the whole
-  library. When set, `refreshTracks()` loads the playlist's tracks
-  (in playlist order) instead of running the filtered library query.
-  */
-  readonly activePlaylistId = signal<number | null>(null);
-  readonly activePlaylist = computed(this.#computeActivePlaylist.bind(this));
 
   #computeActivePlaylist(): Playlist | null {
     const id = this.activePlaylistId();
     return id === null ? null : (this.playlists().find((p) => p.id === id) ?? null);
   }
 
-  /**
-  Whether a playlist (rather than the library or queue) is open.
-  */
-  readonly hasActivePlaylist = computed(this.#computeHasActivePlaylist.bind(this));
-
   #computeHasActivePlaylist(): boolean {
     return this.activePlaylistId() !== null;
   }
-
-  /**
-  Active column-browser + search filters. Drives refreshTracks().
-  */
-  readonly filters = signal<TrackFilters>({ ...EMPTY_FILTERS });
-
-  /**
-  Whether anything is narrowing the list (search box or column
-  browser). The track list uses this to pick the right empty state:
-  "nothing matched your filters" vs "your library is empty".
-  */
-  readonly hasActiveFilters = computed(this.#computeHasActiveFilters.bind(this));
 
   #computeHasActiveFilters(): boolean {
     const f = this.filters();
     return f.search !== null || f.genres.length > 0 || f.artists.length > 0 || f.albums.length > 0;
   }
 
-  /**
-  Active sort spec. Header clicks in the track list mutate this.
-  */
-  readonly sort = signal<TrackSort>({ ...DEFAULT_SORT });
-
-  /**
-  O(1) id → track lookup, derived from `tracks`. Rebuilt once per
-  `tracks` mutation and cached for every subsequent read, which keeps
-  `currentTrack`-style computeds constant-time even at 100K+ tracks.
-  */
-  readonly tracksById = computed(this.#computeTracksById.bind(this));
-
   #computeTracksById(): Map<number, TrackRow> {
     const map = new Map<number, TrackRow>();
     for (const t of this.tracks()) map.set(t.id, t);
     return map;
   }
-
-  async refreshStats(): Promise<void> {
-    const raw = await this.tauri.invoke<LibraryStatsRaw>('get_library_stats');
-    this.stats.set({
-      trackCount: raw.track_count,
-      totalDurationMs: raw.total_duration_ms,
-      totalSizeBytes: raw.total_size_bytes,
-    });
-  }
-
-  /**
-  Convenience: the search slot of `filters`, surfaced as a writable
-  signal so the search input doesn't need to know about the rest of
-  the filter shape. Setting this updates `filters` immutably.
-  */
-  readonly search = signal<string>('');
-
-  setSearch(value: string): void {
-    this.search.set(value);
-    const trimmed = value.trim();
-    this.filters.update((f) => ({ ...f, search: trimmed === '' ? null : trimmed }));
-  }
-
-  /**
-  Number of in-flight `refreshTracks()` loads. A counter, not a
-  boolean: a search debounce, a column-browser click, and a playlist
-  switch can overlap, and the first to finish must not clear the flag
-  while the others are still loading.
-  */
-  readonly #pendingLoads = signal(0);
-
-  /**
-  True while `refreshTracks()` is in flight. The track list uses it to
-  tell "still fetching" apart from "this filter matched nothing", which
-  otherwise both render as an empty list.
-  */
-  readonly loading = computed(this.#computeLoading.bind(this));
 
   #computeLoading(): boolean {
     return this.#pendingLoads() > 0;
@@ -398,39 +374,6 @@ export class LibraryService implements OnDestroy {
 
   #endLoad(): void {
     this.#pendingLoads.update((n) => n - 1);
-  }
-
-  async refreshTracks(limit = 500, offset = 0): Promise<void> {
-    const playlistId = this.activePlaylistId();
-    if (playlistId !== null) {
-      await this.loadPlaylistTracks(playlistId);
-      return;
-    }
-    this.#beginLoad();
-    try {
-      const raws = await this.tauri.invoke<TrackRowRaw[]>('list_tracks', {
-        limit,
-        offset,
-        filters: this.filters(),
-        sort: this.sort(),
-      });
-      // A playlist opened while this query was in flight owns the list now.
-      if (this.activePlaylistId() !== playlistId) return;
-      this.tracks.set(this.#withIngestResults(raws.map((raw) => mapTrack(raw))));
-    } finally {
-      this.#endLoad();
-    }
-  }
-
-  /**
-  Make `id` the active playlist and load its tracks. Passing null
-  returns to the whole-library view. Sort resets to playlist order
-  (the default sort) so the list comes up the way iTunes had it.
-  */
-  async openPlaylist(id: number | null): Promise<void> {
-    this.activePlaylistId.set(id);
-    this.sort.set({ ...DEFAULT_SORT });
-    await this.refreshTracks();
   }
 
   /**
@@ -465,6 +408,69 @@ export class LibraryService implements OnDestroy {
     } finally {
       this.#endLoad();
     }
+  }
+
+  async #refreshAfterPlaylistEdit(playlistId: number): Promise<void> {
+    const refreshes = [this.refreshPlaylists()];
+    if (this.activePlaylistId() === playlistId) refreshes.push(this.refreshTracks());
+    await Promise.all(refreshes);
+  }
+
+  ngOnDestroy(): void {
+    this.#unlistenExternal?.();
+    this.#unlistenExternal = null;
+    this.#unlistenIngest?.();
+    this.#unlistenIngest = null;
+    this.#unlistenConsolidate?.();
+    this.#unlistenConsolidate = null;
+  }
+
+  async refreshStats(): Promise<void> {
+    const raw = await this.tauri.invoke<LibraryStatsRaw>('get_library_stats');
+    this.stats.set({
+      trackCount: raw.track_count,
+      totalDurationMs: raw.total_duration_ms,
+      totalSizeBytes: raw.total_size_bytes,
+    });
+  }
+
+  setSearch(value: string): void {
+    this.search.set(value);
+    const trimmed = value.trim();
+    this.filters.update((f) => ({ ...f, search: trimmed === '' ? null : trimmed }));
+  }
+
+  async refreshTracks(limit = 500, offset = 0): Promise<void> {
+    const playlistId = this.activePlaylistId();
+    if (playlistId !== null) {
+      await this.loadPlaylistTracks(playlistId);
+      return;
+    }
+    this.#beginLoad();
+    try {
+      const raws = await this.tauri.invoke<TrackRowRaw[]>('list_tracks', {
+        limit,
+        offset,
+        filters: this.filters(),
+        sort: this.sort(),
+      });
+      // A playlist opened while this query was in flight owns the list now.
+      if (this.activePlaylistId() !== playlistId) return;
+      this.tracks.set(this.#withIngestResults(raws.map((raw) => mapTrack(raw))));
+    } finally {
+      this.#endLoad();
+    }
+  }
+
+  /**
+  Make `id` the active playlist and load its tracks. Passing null
+  returns to the whole-library view. Sort resets to playlist order
+  (the default sort) so the list comes up the way iTunes had it.
+  */
+  async openPlaylist(id: number | null): Promise<void> {
+    this.activePlaylistId.set(id);
+    this.sort.set({ ...DEFAULT_SORT });
+    await this.refreshTracks();
   }
 
   // ----- Smart playlists -------------------------------------------------
@@ -564,12 +570,6 @@ export class LibraryService implements OnDestroy {
   async removeTracksFromPlaylist(playlistId: number, trackIds: number[]): Promise<void> {
     await this.tauri.invoke<void>('remove_tracks_from_playlist', { playlistId, trackIds });
     await this.#refreshAfterPlaylistEdit(playlistId);
-  }
-
-  async #refreshAfterPlaylistEdit(playlistId: number): Promise<void> {
-    const refreshes = [this.refreshPlaylists()];
-    if (this.activePlaylistId() === playlistId) refreshes.push(this.refreshTracks());
-    await Promise.all(refreshes);
   }
 
   async deletePlaylist(playlistId: number): Promise<void> {
@@ -785,7 +785,7 @@ export class LibraryService implements OnDestroy {
       ),
     );
     const albumArtist = source?.albumArtist ?? source?.artist ?? null;
-    if (source?.album != null && albumArtist !== null) {
+    if (albumArtist !== null && source?.album != null) {
       const album = source.album;
       this.albums.update((all) =>
         all.map((a) =>
@@ -817,9 +817,12 @@ patched alongside it. Requires both fields non-null on the source so
 untagged tracks (`album === null`) never fan out onto one another.
 */
 function isAlbumMate(t: TrackRow, source: TrackRow | undefined): boolean {
-  return source?.album == null || source.artist === null
-    ? false
-    : t.album === source.album && t.artist === source.artist;
+  return (
+    source?.album != null &&
+    source.artist !== null &&
+    t.album === source.album &&
+    t.artist === source.artist
+  );
 }
 
 /**
@@ -863,7 +866,7 @@ export function sortTracks(rows: TrackRow[], sort: TrackSort): TrackRow[] {
   const dir = sort.descending ? -1 : 1;
   return rows
     .map((t, i) => ({ t, i }))
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       const ka = sortKey(a.t, sort.column);
       const kb = sortKey(b.t, sort.column);
       if (ka === null && kb === null) return a.i - b.i;

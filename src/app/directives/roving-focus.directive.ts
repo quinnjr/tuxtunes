@@ -46,16 +46,62 @@ single-select listboxes.
   },
 })
 export class RovingFocusDirective implements AfterViewInit, OnDestroy {
+  private readonly orientation = inject(ROVING_FOCUS_ORIENTATION, { optional: true }) ?? 'both';
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private observer: MutationObserver | null = null;
+
   /**
   Index into the FULL item list (disabled entries included), matching
   what a consumer's `@for` iterates; fires together with focus movement.
   */
   readonly appRovingFocusSelect = output<number>();
 
-  private readonly orientation = inject(ROVING_FOCUS_ORIENTATION, { optional: true }) ?? 'both';
+  /**
+  Next index in `direction`, wrapping. `current === -1` (focus on the
+  container, e.g. a keyboard-opened menu) enters at the appropriate end.
+  */
+  private step(length: number, current: number, direction: 1 | -1): number {
+    if (current === -1) return direction === 1 ? 0 : length - 1;
+    return (current + direction + length) % length;
+  }
 
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private observer: MutationObserver | null = null;
+  private enabledItems(): HTMLElement[] {
+    return this.items().filter(
+      (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-disabled') !== 'true',
+    );
+  }
+
+  /**
+  Ensure exactly one tab stop. Prefers the checked/selected item (APG:
+  Tab enters the group at the selected option), else the first enabled
+  item, else the first item. Every other item is forced to `-1`,
+  including ones that never had a `tabindex` attribute — otherwise a
+  native button stays an implicit tab stop and Tab steps through all of
+  them.
+  */
+  private syncTabStop(): void {
+    const items = this.enabledItems();
+    if (items.length === 0) {
+      this.setTabStop(null);
+      return;
+    }
+    const preferred =
+      items.find(
+        (el) =>
+          el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true',
+      ) ?? items[0];
+    this.setTabStop(preferred);
+  }
+
+  /**
+  `null` forces every item to `-1` (no tab stop in the group).
+  */
+  private setTabStop(target: HTMLElement | null): void {
+    for (const el of this.items()) {
+      el.setAttribute('tabindex', el === target ? '0' : '-1');
+    }
+  }
 
   ngAfterViewInit(): void {
     this.syncTabStop();
@@ -133,15 +179,6 @@ export class RovingFocusDirective implements AfterViewInit, OnDestroy {
   }
 
   /**
-  Next index in `direction`, wrapping. `current === -1` (focus on the
-  container, e.g. a keyboard-opened menu) enters at the appropriate end.
-  */
-  private step(length: number, current: number, direction: 1 | -1): number {
-    if (current === -1) return direction === 1 ? 0 : length - 1;
-    return (current + direction + length) % length;
-  }
-
-  /**
   Item nodes in DOM order: elements carrying an interactive ARIA role,
   excluding disabled ones (a `disabled` button cannot take focus, so
   including it would make the arrow key a silent no-op). `[role="none"]`
@@ -162,42 +199,5 @@ export class RovingFocusDirective implements AfterViewInit, OnDestroy {
     const selector =
       '[role="radio"], [role="option"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"]';
     return [...scope.querySelectorAll<HTMLElement>(selector)];
-  }
-
-  private enabledItems(): HTMLElement[] {
-    return this.items().filter(
-      (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-disabled') !== 'true',
-    );
-  }
-
-  /**
-  Ensure exactly one tab stop. Prefers the checked/selected item (APG:
-  Tab enters the group at the selected option), else the first enabled
-  item, else the first item. Every other item is forced to `-1`,
-  including ones that never had a `tabindex` attribute — otherwise a
-  native button stays an implicit tab stop and Tab steps through all of
-  them.
-  */
-  private syncTabStop(): void {
-    const items = this.enabledItems();
-    if (items.length === 0) {
-      this.setTabStop(null);
-      return;
-    }
-    const preferred =
-      items.find(
-        (el) =>
-          el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true',
-      ) ?? items[0];
-    this.setTabStop(preferred);
-  }
-
-  /**
-  `null` forces every item to `-1` (no tab stop in the group).
-  */
-  private setTabStop(target: HTMLElement | null): void {
-    for (const el of this.items()) {
-      el.setAttribute('tabindex', el === target ? '0' : '-1');
-    }
   }
 }

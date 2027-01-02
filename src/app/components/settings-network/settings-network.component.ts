@@ -18,18 +18,21 @@ import { toErrorMessage } from '../../utils/errors';
   templateUrl: './settings-network.component.html',
 })
 export class SettingsNetworkComponent implements OnInit {
-  protected readonly network = inject(NetworkLibraryService);
   private readonly ui = inject(UiService);
+
+  /**
+  Whether `draftName` still holds the name filled in from the folder.
+  */
+  private nameIsAutomatic = true;
+
+  protected readonly network = inject(NetworkLibraryService);
 
   /**
   Folder picked for a new library, before it is added.
   */
   protected readonly draftRoot = signal<string | null>(null);
   protected readonly draftName = signal('');
-  /**
-  Whether `draftName` still holds the name filled in from the folder.
-  */
-  private nameIsAutomatic = true;
+
   /**
   Result of the last action, shown inline: the settings sheet covers
   the status bar, so errors reported there would go unseen. Kept in
@@ -43,6 +46,12 @@ export class SettingsNetworkComponent implements OnInit {
   protected readonly loaded = signal(false);
   protected readonly checking = signal(false);
   protected readonly removing = signal<string | null>(null);
+
+  private clearDraft(): void {
+    this.draftRoot.set(null);
+    this.draftName.set('');
+    this.nameIsAutomatic = true;
+  }
 
   ngOnInit(): void {
     void this.reload();
@@ -173,12 +182,6 @@ export class SettingsNetworkComponent implements OnInit {
         return 'Not responding';
       }
     }
-  }
-
-  private clearDraft(): void {
-    this.draftRoot.set(null);
-    this.draftName.set('');
-    this.nameIsAutomatic = true;
   }
 }
 

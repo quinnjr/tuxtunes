@@ -123,9 +123,9 @@ describe('ArtistSplitViewComponent', () => {
 
   it('play() forwards to PlaybackService', async () => {
     const { cmp, playback } = setup();
-    const spy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     await cmp.play(TRACK(9));
-    expect(spy).toHaveBeenCalledWith(9);
+    expect(didPlay).toHaveBeenCalledWith(9);
   });
 
   it('select() sets the artist, clears tracks, and reports the error when one tracksForAlbum rejects', async () => {

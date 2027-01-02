@@ -29,6 +29,7 @@ const MAX_LOG_LINES = 1000;
 @Injectable({ providedIn: 'root' })
 export class DeviceService implements OnDestroy {
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
 
   readonly devices = signal<Device[]>([]);
   readonly progress = signal<DeviceProgress | null>(null);
@@ -45,21 +46,14 @@ export class DeviceService implements OnDestroy {
   */
   readonly runState = computed<'idle' | 'running' | 'error'>(this.#computeRunState.bind(this));
 
-  #computeRunState(): 'idle' | 'running' | 'error' {
-    if (this.progress() && !this.lastComplete() && !this.lastError()) return 'running';
-    if (this.lastError()) return 'error';
-    return 'idle';
-  }
-
-  private readonly unlisteners: UnlistenFn[] = [];
-
   constructor() {
     void this.subscribe();
   }
 
-  ngOnDestroy(): void {
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
+  #computeRunState(): 'idle' | 'running' | 'error' {
+    if (this.progress() && !this.lastComplete() && !this.lastError()) return 'running';
+    if (this.lastError()) return 'error';
+    return 'idle';
   }
 
   private async subscribe(): Promise<void> {
@@ -130,6 +124,11 @@ export class DeviceService implements OnDestroy {
         () => void this.refresh(),
       ),
     );
+  }
+
+  ngOnDestroy(): void {
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
   }
 
   /**

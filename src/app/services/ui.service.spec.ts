@@ -82,7 +82,8 @@ describe('UiService', () => {
 
     it('guard() resolves null and reports the error on rejection', async () => {
       const svc = new UiService();
-      await expect(svc.guard(Promise.reject(new Error('bad')))).resolves.toBeNull();
+      const result = svc.guard(Promise.reject(new Error('bad')));
+      await expect(result).resolves.toBeNull();
       expect(svc.lastError()).toBe('bad');
     });
   });

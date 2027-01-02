@@ -8,8 +8,8 @@ import { PreferencesPanelComponent } from './preferences-panel.component';
 interface PrefsInternals {
   draftRoot: { (): string; set(v: string): void };
   draftScheme: { (): string; set(v: string): void };
-  draftKeep: { (): boolean; set(v: boolean): void };
-  open: { (): boolean; set(v: boolean): void };
+  draftKeep: { (): boolean; set(shouldKeep: boolean): void };
+  open: { (): boolean; set(isOpen: boolean): void };
   pickRoot(): Promise<void>;
   save(): Promise<void>;
   hide(): void;

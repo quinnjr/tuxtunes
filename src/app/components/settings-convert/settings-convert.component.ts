@@ -33,8 +33,9 @@ const AAC_SAMPLE_RATES: readonly Choice<number | null>[] = SAMPLE_RATES.filter(
   templateUrl: './settings-convert.component.html',
 })
 export class SettingsConvertComponent implements OnInit {
-  protected readonly convert = inject(ConvertService);
   private readonly ui = inject(UiService);
+
+  protected readonly convert = inject(ConvertService);
 
   /**
   Editable copy of the stored prefs; every edit persists immediately.

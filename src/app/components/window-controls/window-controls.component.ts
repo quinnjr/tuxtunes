@@ -27,6 +27,18 @@ export class WindowControlsComponent {
 
   protected readonly zoomLabel = computed(this.#computeZoomLabel.bind(this));
 
+  #computeZoomAction(): ZoomAction {
+    if (this.win.fullscreen()) return 'exit-fullscreen';
+    return this.win.maximized() ? 'restore' : 'maximize';
+  }
+
+  #computeZoomLabel(): string {
+    const action = this.zoomAction();
+    if (action === 'exit-fullscreen') return 'Exit full screen';
+    if (action === 'restore') return 'Restore';
+    return 'Maximize (F11 or Alt-click: full screen)';
+  }
+
   protected close(): void {
     void this.win.close();
   }
@@ -41,17 +53,5 @@ export class WindowControlsComponent {
     } else {
       void this.win.toggleMaximize();
     }
-  }
-
-  #computeZoomAction(): ZoomAction {
-    if (this.win.fullscreen()) return 'exit-fullscreen';
-    return this.win.maximized() ? 'restore' : 'maximize';
-  }
-
-  #computeZoomLabel(): string {
-    const action = this.zoomAction();
-    if (action === 'exit-fullscreen') return 'Exit full screen';
-    if (action === 'restore') return 'Restore';
-    return 'Maximize (F11 or Alt-click: full screen)';
   }
 }

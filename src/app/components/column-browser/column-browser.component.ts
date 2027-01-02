@@ -27,8 +27,9 @@ interface PaneState {
   templateUrl: './column-browser.component.html',
 })
 export class ColumnBrowserComponent implements OnInit {
-  protected readonly library = inject(LibraryService);
   private readonly ui = inject(UiService);
+
+  protected readonly library = inject(LibraryService);
 
   /**
   Three fixed panes for v1. Configurable column choice is deferred.
@@ -61,10 +62,6 @@ export class ColumnBrowserComponent implements OnInit {
     });
   }
 
-  ngOnInit(): void {
-    void this.refreshAll();
-  }
-
   #computeVisiblePanes(): { column: DistinctColumn; values: DistinctValue[] }[] {
     const panes = this.panes();
     const searches = this.paneSearch();
@@ -76,6 +73,10 @@ export class ColumnBrowserComponent implements OnInit {
         values: p.values.filter((v) => v.value.toLowerCase().includes(q)),
       };
     });
+  }
+
+  ngOnInit(): void {
+    void this.refreshAll();
   }
 
   /**
@@ -115,10 +116,10 @@ export class ColumnBrowserComponent implements OnInit {
   collapses to that single value (or clears if it was the only one
   already selected).
   */
-  protected async toggle(column: DistinctColumn, value: string, multi: boolean): Promise<void> {
+  protected async toggle(column: DistinctColumn, value: string, isMulti: boolean): Promise<void> {
     const current = this.activeValuesFor(column);
     let next: string[];
-    if (multi) {
+    if (isMulti) {
       next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
     } else if (current.length === 1 && current[0] === value) {
       next = [];

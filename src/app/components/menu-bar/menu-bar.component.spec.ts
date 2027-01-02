@@ -133,7 +133,7 @@ describe('MenuBarComponent', () => {
     it('is a deep drag region with the window controls pushed to the right edge', () => {
       const { fixture } = setup();
       const nav = (fixture.nativeElement as HTMLElement).querySelector('nav');
-      expect(nav?.getAttribute('data-tauri-drag-region')).toBe('deep');
+      expect(nav?.dataset['tauriDragRegion']).toBe('deep');
       const controls = nav?.querySelector('app-window-controls');
       expect(controls).not.toBeNull();
       expect(nav?.lastElementChild).toBe(controls);
@@ -141,13 +141,13 @@ describe('MenuBarComponent', () => {
     });
 
     it('drops its right padding only when it draws the caption buttons', () => {
-      const customControls = signal(false);
+      const hasCustomControls = signal(false);
       const { fixture } = setup([
         {
           provide: WindowService,
           useValue: {
             nativeTrafficLights: signal(false),
-            customControls,
+            customControls: hasCustomControls,
             maximized: signal(false),
             fullscreen: signal(false),
           },
@@ -155,7 +155,7 @@ describe('MenuBarComponent', () => {
       ]);
       const nav = (fixture.nativeElement as HTMLElement).querySelector('nav');
       expect(nav?.classList.contains('pr-0')).toBe(false);
-      customControls.set(true);
+      hasCustomControls.set(true);
       fixture.detectChanges();
       expect(nav?.classList.contains('pr-0')).toBe(true);
     });
@@ -171,16 +171,16 @@ describe('MenuBarComponent', () => {
     });
 
     it('pads past the native traffic lights only when macOS draws them', () => {
-      const nativeTrafficLights = signal(false);
+      const hasTrafficLights = signal(false);
       const { fixture } = setup([
         {
           provide: WindowService,
-          useValue: { nativeTrafficLights, customControls: signal(false) },
+          useValue: { nativeTrafficLights: hasTrafficLights, customControls: signal(false) },
         },
       ]);
       const nav = (fixture.nativeElement as HTMLElement).querySelector('nav');
       expect(nav?.classList.contains('pl-20')).toBe(false);
-      nativeTrafficLights.set(true);
+      hasTrafficLights.set(true);
       fixture.detectChanges();
       expect(nav?.classList.contains('pl-20')).toBe(true);
     });
@@ -206,7 +206,7 @@ describe('MenuBarComponent', () => {
     The File menu's Exit button, or null when it is not rendered.
     */
     const exitButton = (host: HTMLElement): HTMLButtonElement | null =>
-      [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) =>
+      [...host.querySelectorAll<HTMLButtonElement>(':scope [role="menu"] button')].find((b) =>
         (b.textContent ?? '').includes('Exit'),
       ) ?? null;
 
@@ -312,7 +312,7 @@ describe('MenuBarComponent', () => {
       cmp.toggle('file');
       fixture.detectChanges();
       const el = fixture.nativeElement as HTMLElement;
-      const items = el.querySelectorAll('[data-menu-dropdown="file"] [role="menuitem"]');
+      const items = el.querySelectorAll(':scope [data-menu-dropdown="file"] [role="menuitem"]');
       expect(items.length).toBeGreaterThan(0);
     });
 
@@ -325,7 +325,7 @@ describe('MenuBarComponent', () => {
         await new Promise((r) => setTimeout(r, 0));
         const el = fixture.nativeElement as HTMLElement;
         const first = el.querySelector<HTMLElement>(
-          '[data-menu-dropdown="settings"] [role="menuitem"]',
+          ':scope [data-menu-dropdown="settings"] [role="menuitem"]',
         )!;
         expect(document.activeElement).toBe(first);
       } finally {

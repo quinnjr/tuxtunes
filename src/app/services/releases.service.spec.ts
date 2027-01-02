@@ -50,7 +50,8 @@ function build(invokeImpl: (cmd: string, args?: Record<string, unknown>) => Prom
     for (let i = 0; i < 20; i += 1) await Promise.resolve();
   };
   const emit = (event: string, payload: unknown) => {
-    for (const h of listeners.get(event) ?? []) h(payload);
+    const handlers = listeners.get(event) ?? [];
+    for (const h of handlers) h(payload);
   };
   return { svc, invoke, settle, emit };
 }

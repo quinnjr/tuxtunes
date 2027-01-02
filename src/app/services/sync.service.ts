@@ -27,6 +27,7 @@ interface AddSyncSourceArgs {
 @Injectable({ providedIn: 'root' })
 export class SyncService implements OnDestroy {
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
 
   readonly sources = signal<SyncSource[]>([]);
   readonly progress = signal<SyncProgress | null>(null);
@@ -44,21 +45,14 @@ export class SyncService implements OnDestroy {
   */
   readonly runState = computed<'idle' | 'running' | 'error'>(this.#computeRunState.bind(this));
 
-  #computeRunState(): 'idle' | 'running' | 'error' {
-    if (this.progress() && !this.lastComplete() && !this.lastError()) return 'running';
-    if (this.lastError()) return 'error';
-    return 'idle';
-  }
-
-  private readonly unlisteners: UnlistenFn[] = [];
-
   constructor() {
     void this.subscribe();
   }
 
-  ngOnDestroy(): void {
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
+  #computeRunState(): 'idle' | 'running' | 'error' {
+    if (this.progress() && !this.lastComplete() && !this.lastError()) return 'running';
+    if (this.lastError()) return 'error';
+    return 'idle';
   }
 
   private async subscribe(): Promise<void> {
@@ -118,6 +112,11 @@ export class SyncService implements OnDestroy {
         this.logLines.update((cur) => [...cur, raw.line].slice(-1000)),
       ),
     );
+  }
+
+  ngOnDestroy(): void {
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
   }
 
   async refreshSources(): Promise<void> {

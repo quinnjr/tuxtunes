@@ -34,16 +34,16 @@ export interface ContextMenuState {
 @Injectable({ providedIn: 'root' })
 export class ContextMenuService {
   /**
-  Currently-open menu, or null when nothing is shown.
-  */
-  readonly open = signal<ContextMenuState | null>(null);
-
-  /**
   What had focus when the menu opened, so Escape/selection can hand it
   back. Captured in `show()`, before the menu is inserted and takes
   focus itself.
   */
   private restoreFocusTo: HTMLElement | null = null;
+
+  /**
+  Currently-open menu, or null when nothing is shown.
+  */
+  readonly open = signal<ContextMenuState | null>(null);
 
   /**
   Show the menu at the event's screen position. The caller passes the

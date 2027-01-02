@@ -45,6 +45,8 @@ letter or UNC path) that TuxTunes scans and plays without copying.
 export class NetworkLibraryService implements OnDestroy {
   private readonly tauri = inject(TauriService);
   private readonly library = inject(LibraryService);
+  private readonly unlisteners: UnlistenFn[] = [];
+  private destroyed = false;
 
   readonly libraries = signal<NetworkLibrary[]>([]);
   /**
@@ -60,19 +62,10 @@ export class NetworkLibraryService implements OnDestroy {
   */
   readonly outcome = signal<NetworkOutcome | null>(null);
 
-  private readonly unlisteners: UnlistenFn[] = [];
-  private destroyed = false;
-
   constructor() {
     void this.subscribe().catch((error: unknown) =>
       console.error('failed to subscribe to network:scan-progress', error),
     );
-  }
-
-  ngOnDestroy(): void {
-    this.destroyed = true;
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
   }
 
   private async subscribe(): Promise<void> {
@@ -84,6 +77,39 @@ export class NetworkLibraryService implements OnDestroy {
       return;
     }
     this.unlisteners.push(off);
+  }
+
+  private async scan(
+    root: string,
+    run: () => Promise<AddFolderSummary>,
+  ): Promise<AddFolderSummary> {
+    this.scanning.set(root);
+    this.scanProgress.set(null);
+    try {
+      return await run();
+    } finally {
+      this.scanning.set(null);
+      this.scanProgress.set(null);
+      // Even a failed scan may have added tracks before the share
+      // stopped answering, and a failed add still registers the
+      // library, so the views and the list are re-read either way. A
+      // refresh failure must not turn a successful scan into an error.
+      try {
+        await Promise.all([
+          this.library.refreshTracks(),
+          this.library.refreshStats(),
+          this.refresh(),
+        ]);
+      } catch (error) {
+        console.error('failed to refresh after a scan', error);
+      }
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
   }
 
   /**
@@ -117,28 +143,5 @@ export class NetworkLibraryService implements OnDestroy {
   async remove(root: string): Promise<void> {
     await this.tauri.invoke<void>('remove_network_library', { root });
     await this.refresh();
-  }
-
-  private async scan(
-    root: string,
-    run: () => Promise<AddFolderSummary>,
-  ): Promise<AddFolderSummary> {
-    this.scanning.set(root);
-    this.scanProgress.set(null);
-    try {
-      return await run();
-    } finally {
-      this.scanning.set(null);
-      this.scanProgress.set(null);
-      // Even a failed scan may have added tracks before the share
-      // stopped answering, and a failed add still registers the
-      // library, so the views and the list are re-read either way. A
-      // refresh failure must not turn a successful scan into an error.
-      await Promise.all([
-        this.library.refreshTracks(),
-        this.library.refreshStats(),
-        this.refresh(),
-      ]).catch((error: unknown) => console.error('failed to refresh after a scan', error));
-    }
   }
 }
