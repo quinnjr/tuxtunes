@@ -1,0 +1,44 @@
+# Temporary, for this branch only: applies the automatic lint fixes in CI.
+name: tmp-lint-fix
+on:
+  push:
+    branches: [chore/eslint-plugin-unicorn-81]
+permissions:
+  contents: read
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin
+          key: ${{ runner.os }}-prax-typegen-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-prax-typegen-
+      - run: |
+          if ! command -v prax-typegen >/dev/null 2>&1; then
+            cargo install prax-typegen --version '^0.8.2'
+          fi
+      - run: pnpm run codegen
+      - run: |
+          mkdir -p /tmp/out
+          pnpm exec eslint . --fix || true
+          pnpm exec prettier --write . >/dev/null
+          pnpm exec eslint . -f json -o /tmp/out/rest.json || true
+          pnpm exec tsc -p tsconfig.app.json --noEmit > /tmp/out/tsc.txt 2>&1 || true
+          git diff --binary -- . ':!.github' > /tmp/out/fix.patch
+          git diff --stat | tail -3
+      - run: pnpm test > /tmp/out/test.txt 2>&1 || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: out
+          path: /tmp/out
+          retention-days: 1
