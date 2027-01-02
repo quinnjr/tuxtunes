@@ -6,10 +6,10 @@ import { TauriService } from './tauri.service';
 type InvokeMock = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
 /**
- * Build the PreferencesService against a stub TauriService. Using
- * `runInInjectionContext` avoids the full TestBed bootstrap while still
- * letting Angular's `inject()` resolve the dep.
- */
+Build the PreferencesService against a stub TauriService. Using
+`runInInjectionContext` avoids the full TestBed bootstrap while still
+letting Angular's `inject()` resolve the dep.
+*/
 function build(invoke: InvokeMock): {
   svc: PreferencesService;
   invoke: ReturnType<typeof vi.fn>;
@@ -22,7 +22,8 @@ function build(invoke: InvokeMock): {
     return () => undefined;
   });
   const emit = (event: string, payload: unknown = undefined) => {
-    for (const h of listeners.get(event) ?? []) h(payload);
+    const handlers = listeners.get(event) ?? [];
+    for (const h of handlers) h(payload);
   };
   const stubTauri = { invoke: invokeSpy, listen } as unknown as TauriService;
   const injector = Injector.create({

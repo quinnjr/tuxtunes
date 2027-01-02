@@ -21,17 +21,18 @@ import { formatMmSs } from '../../utils/time';
   templateUrl: './now-playing-panel.component.html',
 })
 export class NowPlayingPanelComponent {
-  protected readonly playback = inject(PlaybackService);
   private readonly library = inject(LibraryService);
+
+  protected readonly playback = inject(PlaybackService);
   protected readonly ui = inject(UiService);
 
   protected readonly currentTrack = computed(this.#computeCurrentTrack.bind(this));
 
   /**
-   * Set when the current track's cover fails to load, so the `<img>` hides
-   * without being removed. Reset whenever the track changes — otherwise the
-   * reused `<img>` element would stay hidden for the next cover.
-   */
+  Set when the current track's cover fails to load, so the `<img>` hides
+  without being removed. Reset whenever the track changes — otherwise the
+  reused `<img>` element would stay hidden for the next cover.
+  */
   protected readonly coverFailed = signal(false);
 
   constructor() {
@@ -44,14 +45,13 @@ export class NowPlayingPanelComponent {
 
   #computeCurrentTrack(): TrackRow | null {
     const id = this.playback.currentTrackId();
-    if (id === null) return null;
-    return this.library.tracksById().get(id) ?? null;
+    return id === null ? null : (this.library.tracksById().get(id) ?? null);
   }
 
   /**
-   * Q toggles the panel. The HostListener attaches to document, so the
-   * shortcut works no matter which child element has focus.
-   */
+  Q toggles the panel. The HostListener attaches to document, so the
+  shortcut works no matter which child element has focus.
+  */
   @HostListener('document:keydown', ['$event'])
   onKeydown(event: KeyboardEvent): void {
     if (event.key !== 'q' && event.key !== 'Q') return;
@@ -67,16 +67,17 @@ export class NowPlayingPanelComponent {
     this.ui.nowPlayingOpen.set(false);
   }
 
-  /** Asset URL for the current track's cached cover, or null. */
+  /**
+  Asset URL for the current track's cached cover, or null.
+  */
   protected coverUrl(track: TrackRow | null): string | null {
-    if (!track?.artworkPath) return null;
-    return convertFileSrc(track.artworkPath);
+    return track?.artworkPath ? convertFileSrc(track.artworkPath) : null;
   }
 
   /**
-   * Mark the current cover as failed; the template hides the `<img>` and
-   * the placeholder tile behind it shows through.
-   */
+  Mark the current cover as failed; the template hides the `<img>` and
+  the placeholder tile behind it shows through.
+  */
   protected onCoverError(): void {
     this.coverFailed.set(true);
   }

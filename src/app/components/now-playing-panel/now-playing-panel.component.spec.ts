@@ -165,18 +165,18 @@ describe('NowPlayingPanelComponent', () => {
   it('playFromQueue removes the entry then plays it', async () => {
     const { cmp, playback } = setup();
     playback.queue.set([TRACK(1), TRACK(2)]);
-    const playSpy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     await cmp.playFromQueue(1);
-    expect(playSpy).toHaveBeenCalledWith(2);
+    expect(didPlay).toHaveBeenCalledWith(2);
     expect(playback.queue().map((t) => t.id)).toEqual([1]);
   });
 
   it('playFromQueue is a no-op when the index is out of range', async () => {
     const { cmp, playback } = setup();
     playback.queue.set([]);
-    const playSpy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     await cmp.playFromQueue(0);
-    expect(playSpy).not.toHaveBeenCalled();
+    expect(didPlay).not.toHaveBeenCalled();
   });
 
   it('advance / remove / clear forward to PlaybackService', async () => {

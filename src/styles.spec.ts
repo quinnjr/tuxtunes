@@ -9,21 +9,23 @@ const css = readFileSync('src/styles.css', 'utf8');
 
 const ruleBody = (selector: RegExp): string => selector.exec(css)?.[1] ?? '';
 
-/** Matches a declaration without letting `-webkit-user-select` satisfy it. */
-const declares = (body: string, property: string, value: string): boolean =>
+/**
+Matches a declaration without letting `-webkit-user-select` satisfy it.
+*/
+const doesDeclare = (body: string, property: string, value: string): boolean =>
   new RegExp(String.raw`(?<![-\w])${property}:\s*${value}`).test(body);
 
 describe('styles.css text selection', () => {
   it('suppresses selection on .mac-select-none chrome', () => {
     const body = ruleBody(/\.mac-select-none\s*\{([^}]*)\}/);
-    expect(declares(body, 'user-select', 'none')).toBe(true);
-    expect(declares(body, '-webkit-user-select', 'none')).toBe(true);
+    expect(doesDeclare(body, 'user-select', 'none')).toBe(true);
+    expect(doesDeclare(body, '-webkit-user-select', 'none')).toBe(true);
   });
 
   it('opts editable fields back into selection inside .mac-select-none', () => {
     const body = ruleBody(/\.mac-select-none input[^{]*\{([^}]*)\}/);
-    expect(declares(body, 'user-select', 'text')).toBe(true);
-    expect(declares(body, '-webkit-user-select', 'text')).toBe(true);
+    expect(doesDeclare(body, 'user-select', 'text')).toBe(true);
+    expect(doesDeclare(body, '-webkit-user-select', 'text')).toBe(true);
   });
 
   it('names every editable control in the opt-in selector list', () => {

@@ -170,7 +170,7 @@ describe('ContextMenuComponent', () => {
     fixture.detectChanges();
     el.querySelector('button')!.dispatchEvent(new MouseEvent('mouseenter'));
     fixture.detectChanges();
-    const childButton = el.querySelector<HTMLButtonElement>('[data-submenu] button')!;
+    const childButton = el.querySelector<HTMLButtonElement>(':scope [data-submenu] button')!;
     childButton.click();
     expect(child).toHaveBeenCalled();
     expect(ctx.open()).toBeNull();
@@ -199,12 +199,12 @@ describe('ContextMenuComponent', () => {
     const { fixture, el, ctx } = setup();
     showMenu(ctx, [{ label: 'Play' }, { label: 'Delete' }]);
     fixture.detectChanges();
-    expect(el.querySelector('button .w-4')).toBeNull();
+    expect(el.querySelector(':scope button .w-4')).toBeNull();
     ctx.hide();
     fixture.detectChanges();
     showMenu(ctx, [{ label: 'Title', checked: true } as never, { label: 'Plays' }]);
     fixture.detectChanges();
-    expect(el.querySelector('button .w-4')).not.toBeNull();
+    expect(el.querySelector(':scope button .w-4')).not.toBeNull();
   });
 
   it('hovering a plain item closes an open submenu only after a grace delay', () => {
@@ -366,10 +366,10 @@ describe('ContextMenuComponent', () => {
       parent.focus();
       parent.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       fixture.detectChanges();
-      await new Promise((r) => setTimeout(r));
+      await new Promise((r) => setTimeout(r, 0));
       fixture.detectChanges();
       expect(parent.getAttribute('aria-expanded')).toBe('true');
-      const child = el.querySelector<HTMLButtonElement>('[data-submenu] [role="menuitem"]')!;
+      const child = el.querySelector<HTMLButtonElement>(':scope [data-submenu] [role="menuitem"]')!;
       expect(child).not.toBeNull();
       // APG: opening a submenu moves focus into it.
       expect(document.activeElement).toBe(child);
@@ -396,11 +396,11 @@ describe('ContextMenuComponent', () => {
       parent.focus();
       parent.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       fixture.detectChanges();
-      await new Promise((r) => setTimeout(r));
+      await new Promise((r) => setTimeout(r, 0));
       fixture.detectChanges();
 
       const children = [
-        ...el.querySelectorAll<HTMLButtonElement>('[data-submenu] [role="menuitem"]'),
+        ...el.querySelectorAll<HTMLButtonElement>(':scope [data-submenu] [role="menuitem"]'),
       ];
       expect(children).toHaveLength(2);
       expect(document.activeElement).toBe(children[0]);

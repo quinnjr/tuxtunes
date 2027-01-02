@@ -18,25 +18,40 @@ import { toErrorMessage } from '../../utils/errors';
   templateUrl: './settings-network.component.html',
 })
 export class SettingsNetworkComponent implements OnInit {
-  protected readonly network = inject(NetworkLibraryService);
   private readonly ui = inject(UiService);
 
-  /** Folder picked for a new library, before it is added. */
+  /**
+  Whether `draftName` still holds the name filled in from the folder.
+  */
+  private nameIsAutomatic = true;
+
+  protected readonly network = inject(NetworkLibraryService);
+
+  /**
+  Folder picked for a new library, before it is added.
+  */
   protected readonly draftRoot = signal<string | null>(null);
   protected readonly draftName = signal('');
-  /** Whether `draftName` still holds the name filled in from the folder. */
-  private nameIsAutomatic = true;
+
   /**
-   * Result of the last action, shown inline: the settings sheet covers
-   * the status bar, so errors reported there would go unseen. Kept in
-   * the service so a scan that finishes after the user left the tab
-   * still reports when they come back.
-   */
+  Result of the last action, shown inline: the settings sheet covers
+  the status bar, so errors reported there would go unseen. Kept in
+  the service so a scan that finishes after the user left the tab
+  still reports when they come back.
+  */
   protected readonly outcome = this.network.outcome;
-  /** False until the first list attempt has finished, either way. */
+  /**
+  False until the first list attempt has finished, either way.
+  */
   protected readonly loaded = signal(false);
   protected readonly checking = signal(false);
   protected readonly removing = signal<string | null>(null);
+
+  private clearDraft(): void {
+    this.draftRoot.set(null);
+    this.draftName.set('');
+    this.nameIsAutomatic = true;
+  }
 
   ngOnInit(): void {
     void this.reload();
@@ -59,10 +74,12 @@ export class SettingsNetworkComponent implements OnInit {
     const picked = await this.ui.pickDirectory();
     if (picked === null) return;
     this.draftRoot.set(picked);
-    if (this.nameIsAutomatic || this.draftName().trim() === '') {
-      this.draftName.set(/[^\\/]+(?=[\\/]*$)/.exec(picked)?.[0] ?? '');
-      this.nameIsAutomatic = true;
+    if (!(this.nameIsAutomatic || this.draftName().trim() === '')) {
+      return;
     }
+
+    this.draftName.set(/[^\\/]+(?=[\\/]*$)/.exec(picked)?.[0] ?? '');
+    this.nameIsAutomatic = true;
   }
 
   protected editName(name: string): void {
@@ -84,11 +101,11 @@ export class SettingsNetworkComponent implements OnInit {
       // A failed scan (an unmounted share) still registers the library:
       // report it on its row and clear the form. A refused registration
       // (an overlapping folder) stays in the form to be corrected.
-      const registered = this.network
+      const isRegistered = this.network
         .libraries()
         .some((l) => isPathUnder(l.root, root) && isPathUnder(root, l.root));
-      if (registered) this.clearDraft();
-      this.outcome.set({ root: registered ? root : null, text, error: true });
+      if (isRegistered) this.clearDraft();
+      this.outcome.set({ root: isRegistered ? root : null, text, error: true });
     }
   }
 
@@ -127,20 +144,27 @@ export class SettingsNetworkComponent implements OnInit {
     });
   }
 
-  /** Whether any action is in flight, which locks the others. */
+  /**
+  Whether any action is in flight, which locks the others.
+  */
   protected busy(): boolean {
     return this.network.scanning() !== null || this.removing() !== null;
   }
 
-  /** "Scanning 120 of 4,000…" for the library at `root`, else null. */
+  /**
+  "Scanning 120 of 4,000…" for the library at `root`, else null.
+  */
   protected scanStatus(root: string | null): string | null {
     if (this.network.scanning() === null || this.network.scanning() !== root) return null;
     const p = this.network.scanProgress();
-    if (p === null) return 'Looking for music… large shares take a while.';
-    return `Scanning ${p.current.toLocaleString()} of ${p.total.toLocaleString()} files…`;
+    return p === null
+      ? 'Looking for music… large shares take a while.'
+      : `Scanning ${p.current.toLocaleString()} of ${p.total.toLocaleString()} files…`;
   }
 
-  /** The outcome line for `root` (null: the add form), if any. */
+  /**
+  The outcome line for `root` (null: the add form), if any.
+  */
   protected outcomeFor(root: string | null): NetworkOutcome | null {
     const o = this.outcome();
     return o?.root === root ? o : null;
@@ -159,15 +183,11 @@ export class SettingsNetworkComponent implements OnInit {
       }
     }
   }
-
-  private clearDraft(): void {
-    this.draftRoot.set(null);
-    this.draftName.set('');
-    this.nameIsAutomatic = true;
-  }
 }
 
-/** One line for a finished scan. */
+/**
+One line for a finished scan.
+*/
 export function describeScan(s: AddFolderSummary): string {
   const parts = [`${s.added.toLocaleString()} added`];
   if (s.skipped > 0) parts.push(`${s.skipped.toLocaleString()} already in the library`);

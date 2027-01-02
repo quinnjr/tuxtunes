@@ -86,7 +86,9 @@ function setup(
 }
 
 describe('TrackListViewComponent', () => {
-  /** Let the mount-time refresh settle so `loading` has returned to 0. */
+  /**
+  Let the mount-time refresh settle so `loading` has returned to 0.
+  */
   async function settle(fixture: { detectChanges(): void }): Promise<void> {
     for (let i = 0; i < 4; i += 1) await Promise.resolve();
     fixture.detectChanges();
@@ -117,9 +119,9 @@ describe('TrackListViewComponent', () => {
 
   it('play() forwards to PlaybackService.play', async () => {
     const { cmp, playback } = setup();
-    const spy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     await cmp.play(TRACK(3));
-    expect(spy).toHaveBeenCalledWith(3);
+    expect(didPlay).toHaveBeenCalledWith(3);
   });
 
   it('isSortColumn / sortIndicator reflect LibraryService.sort', () => {
@@ -194,14 +196,14 @@ describe('TrackListViewComponent', () => {
       stopPropagation: vi.fn(),
     } as unknown as MouseEvent);
     const items = (showSpy.mock.calls[0][1] ?? []) as ContextMenuItem[];
-    const playSpy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     const enqueueSpy = vi.spyOn(playback, 'enqueue');
     const playNextSpy = vi.spyOn(playback, 'playNext');
     items[0].action?.();
     items[1].action?.();
     items[2].action?.();
     await items.find((i) => i.label === 'Show in Files')!.action?.();
-    expect(playSpy).toHaveBeenCalledWith(1);
+    expect(didPlay).toHaveBeenCalledWith(1);
     expect(enqueueSpy).toHaveBeenCalled();
     expect(playNextSpy).toHaveBeenCalled();
     expect(invoke).toHaveBeenCalledWith('show_in_files', { trackId: 1 });
@@ -268,9 +270,9 @@ describe('TrackListViewComponent', () => {
       stopPropagation: vi.fn(),
     } as unknown as MouseEvent);
     const items = (showSpy.mock.calls[0][1] ?? []) as ContextMenuItem[];
-    const addTo = items.find((i) => i.label === 'Add to Playlist')!;
-    expect(addTo.children!.map((c) => c.label)).toEqual(['Mine', '---', 'New Playlist…']);
-    await addTo.children![0].action?.();
+    const playlistMenu = items.find((i) => i.label === 'Add to Playlist')!;
+    expect(playlistMenu.children!.map((c) => c.label)).toEqual(['Mine', '---', 'New Playlist…']);
+    await playlistMenu.children![0].action?.();
     expect(invoke).toHaveBeenCalledWith('add_tracks_to_playlist', {
       playlistId: 3,
       trackIds: [1, 2],
@@ -289,8 +291,8 @@ describe('TrackListViewComponent', () => {
       stopPropagation: vi.fn(),
     } as unknown as MouseEvent);
     const items = (showSpy.mock.calls[0][1] ?? []) as ContextMenuItem[];
-    const addTo = items.find((i) => i.label === 'Add to Playlist')!;
-    await addTo.children!.find((c) => c.label === 'New Playlist…')!.action?.();
+    const playlistMenu = items.find((i) => i.label === 'Add to Playlist')!;
+    await playlistMenu.children!.find((c) => c.label === 'New Playlist…')!.action?.();
     expect(ui.namePrompt()).not.toBeNull();
     await ui.namePrompt()!.onSubmit('Fresh');
     expect(invoke).toHaveBeenCalledWith('create_playlist', { name: 'Fresh', parentId: null });
@@ -524,8 +526,7 @@ describe('TrackListViewComponent', () => {
 
   it('context-menu "Remove from Library" names what could not be removed, and still refreshes', async () => {
     const { cmp, ctx, library, invoke } = setup(async (cmd: string) => {
-      if (cmd === 'remove_tracks') return { removed: [2], failed: ['Track 1'] };
-      return [];
+      return cmd === 'remove_tracks' ? { removed: [2], failed: ['Track 1'] } : [];
     });
     library.tracks.set([TRACK(1), TRACK(2)]);
     cmp.selection.set(new Set([1, 2]));
@@ -681,9 +682,9 @@ describe('TrackListViewComponent', () => {
   });
 
   describe('Delete inside a playlist', () => {
-    const press = (key: string, mods: Partial<KeyboardEvent> = {}): KeyboardEvent =>
+    const pressDelete = (mods: Partial<KeyboardEvent> = {}): KeyboardEvent =>
       ({
-        key,
+        key: 'Delete',
         ctrlKey: false,
         metaKey: false,
         shiftKey: false,
@@ -710,7 +711,7 @@ describe('TrackListViewComponent', () => {
       library.tracks.set([TRACK(1), TRACK(2)]);
       cmp.selection.set(new Set([1, 2]));
 
-      cmp.onKeydown(press('Delete'));
+      cmp.onKeydown(pressDelete());
       await Promise.resolve();
       await Promise.resolve();
 
@@ -731,7 +732,7 @@ describe('TrackListViewComponent', () => {
       library.tracks.set([TRACK(1)]);
       cmp.selection.set(new Set([1]));
 
-      cmp.onKeydown(press('Delete', { shiftKey: true }));
+      cmp.onKeydown(pressDelete({ shiftKey: true }));
       await Promise.resolve();
       await Promise.resolve();
       expect(invoke).toHaveBeenCalledWith('remove_tracks', { trackIds: [1] });
@@ -744,7 +745,7 @@ describe('TrackListViewComponent', () => {
       library.tracks.set([TRACK(1)]);
       cmp.selection.set(new Set([1]));
 
-      cmp.onKeydown(press('Delete'));
+      cmp.onKeydown(pressDelete());
       expect(ui.confirm()).not.toBeNull();
     });
   });
@@ -880,9 +881,9 @@ describe('TrackListViewComponent', () => {
   });
 
   describe('Delete inside a playlist', () => {
-    const press = (key: string, mods: Partial<KeyboardEvent> = {}): KeyboardEvent =>
+    const pressDelete = (mods: Partial<KeyboardEvent> = {}): KeyboardEvent =>
       ({
-        key,
+        key: 'Delete',
         ctrlKey: false,
         metaKey: false,
         shiftKey: false,
@@ -909,7 +910,7 @@ describe('TrackListViewComponent', () => {
       library.tracks.set([TRACK(1), TRACK(2)]);
       cmp.selection.set(new Set([1, 2]));
 
-      cmp.onKeydown(press('Delete'));
+      cmp.onKeydown(pressDelete());
       await Promise.resolve();
       await Promise.resolve();
 
@@ -930,7 +931,7 @@ describe('TrackListViewComponent', () => {
       library.tracks.set([TRACK(1)]);
       cmp.selection.set(new Set([1]));
 
-      cmp.onKeydown(press('Delete', { shiftKey: true }));
+      cmp.onKeydown(pressDelete({ shiftKey: true }));
       await Promise.resolve();
       await Promise.resolve();
       expect(invoke).toHaveBeenCalledWith('remove_tracks', { trackIds: [1] });
@@ -943,7 +944,7 @@ describe('TrackListViewComponent', () => {
       library.tracks.set([TRACK(1)]);
       cmp.selection.set(new Set([1]));
 
-      cmp.onKeydown(press('Delete'));
+      cmp.onKeydown(pressDelete());
       expect(ui.confirm()).not.toBeNull();
     });
   });
@@ -1075,10 +1076,7 @@ describe('TrackListViewComponent', () => {
     });
 
     it('shows skeleton rows while a load is in flight', async () => {
-      let release: (rows: unknown[]) => void = () => {};
-      const gate = new Promise<unknown[]>((resolve) => {
-        release = resolve;
-      });
+      const { promise: gate, resolve: release } = Promise.withResolvers<unknown[]>();
       const { fixture, library } = setup(() => gate);
       library.tracks.set([]);
       const pending = library.refreshTracks();

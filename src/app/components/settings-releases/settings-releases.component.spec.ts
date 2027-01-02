@@ -9,16 +9,16 @@ interface Internals {
   draft(): { window_days: number };
 }
 
-async function setup(started: boolean, fetched: number | null = started ? 90 : null) {
+async function setup(hasStarted: boolean) {
   const stub = tauriStub(async (cmd, args) => {
     if (cmd === 'set_release_prefs') return args?.['prefs'];
     if (cmd === 'get_new_releases') {
       return {
         checked_at: null,
         running: false,
-        started,
+        started: hasStarted,
         window_days: 90,
-        fetched_window_days: fetched,
+        fetched_window_days: hasStarted ? 90 : null,
         releases: [],
         last_error: null,
         qobuz_error: null,

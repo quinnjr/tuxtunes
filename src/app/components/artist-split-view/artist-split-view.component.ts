@@ -19,25 +19,26 @@ import { formatMmSs } from '../../utils/time';
   templateUrl: './artist-split-view.component.html',
 })
 export class ArtistSplitViewComponent implements OnInit {
-  protected readonly library = inject(LibraryService);
   private readonly playback = inject(PlaybackService);
   private readonly ui = inject(UiService);
 
+  protected readonly library = inject(LibraryService);
   protected readonly selected = signal<string | null>(null);
   protected readonly tracks = signal<TrackRow[]>([]);
 
-  /** Albums of the selected artist, derived from the global album list. */
+  /**
+  Albums of the selected artist, derived from the global album list.
+  */
   protected readonly albumsForSelected = computed(this.#computeAlbumsForSelected.bind(this));
+
+  #computeAlbumsForSelected(): AlbumSummary[] {
+    const a = this.selected();
+    return a === null ? [] : this.library.albums().filter((al) => al.albumArtist === a);
+  }
 
   ngOnInit(): void {
     // Albums also feeds the right-hand pane filter; refresh both in parallel.
     void this.ui.guard(Promise.all([this.library.refreshArtists(), this.library.refreshAlbums()]));
-  }
-
-  #computeAlbumsForSelected(): AlbumSummary[] {
-    const a = this.selected();
-    if (a === null) return [];
-    return this.library.albums().filter((al) => al.albumArtist === a);
   }
 
   protected trackByArtist(_index: number, a: ArtistSummary): string {

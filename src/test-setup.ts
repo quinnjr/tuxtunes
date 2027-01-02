@@ -23,7 +23,12 @@ class MemoryStorage implements Storage {
   }
 
   key(index: number): string | null {
-    return [...this.#store.keys()][index] ?? null;
+    let position = 0;
+    for (const key of this.#store.keys()) {
+      if (position === index) return key;
+      position += 1;
+    }
+    return null;
   }
 
   removeItem(key: string): void {
@@ -31,7 +36,7 @@ class MemoryStorage implements Storage {
   }
 
   setItem(key: string, value: string): void {
-    this.#store.set(key, String(value));
+    this.#store.set(key, value);
   }
 }
 

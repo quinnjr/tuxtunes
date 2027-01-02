@@ -11,10 +11,10 @@ export interface TrackRow {
   artist: string | null;
   album: string | null;
   /**
-   * Album-level artist, distinct from the per-track `artist` (e.g.
-   * "Various Artists" compilations). Falls back to `artist` server-side
-   * when absent — see `src-tauri/src/db/tracks.rs`.
-   */
+  Album-level artist, distinct from the per-track `artist` (e.g.
+  "Various Artists" compilations). Falls back to `artist` server-side
+  when absent — see `src-tauri/src/db/tracks.rs`.
+  */
   albumArtist: string | null;
   genre: string | null;
   year: number | null;
@@ -27,15 +27,25 @@ export interface TrackRow {
   kind: string | null;
   playCount: number;
   skipCount: number;
-  /** File unreachable (verify or a failed play flagged it). */
+  /**
+  File unreachable (verify or a failed play flagged it).
+  */
   missing: boolean;
-  /** Cached cover image path, once resolved for the album. */
+  /**
+  Cached cover image path, once resolved for the album.
+  */
   artworkPath: string | null;
-  /** 0–100 in iTunes units (20 per star); 0 = unrated. */
+  /**
+  0–100 in iTunes units (20 per star); 0 = unrated.
+  */
   rating: number;
-  /** The album's own rating, kept separately from the track's; 0 = unrated. */
+  /**
+  The album's own rating, kept separately from the track's; 0 = unrated.
+  */
   albumRating: number;
-  /** Unix seconds when the row entered the library, if known. */
+  /**
+  Unix seconds when the row entered the library, if known.
+  */
   dateAdded: number | null;
 }
 
@@ -98,7 +108,9 @@ export interface CurrentDevice {
   exclusive: boolean;
 }
 
-/** `WarningKind` variants from `src-tauri/src/playback/events.rs`, snake_case on the wire. */
+/**
+`WarningKind` variants from `src-tauri/src/playback/events.rs`, snake_case on the wire.
+*/
 const WARNING_LABELS: Record<string, string> = {
   dsd_downgraded: 'DSD downgraded',
   exclusive_mode_failed: 'Exclusive mode failed',
@@ -116,6 +128,53 @@ export class PlaybackService implements OnDestroy {
   private readonly library = inject(LibraryService);
   private readonly ui = inject(UiService);
 
+  /**
+  Artwork resolved for a track not present in `library.tracks` (queue /
+  album-grid playback). Written by `ensureArtwork` on success and
+  consulted first so a repeat `track-changed` for the same id doesn't
+  re-invoke the backend. `#computeCurrentArtworkPath` falls back to it
+  when the row isn't loaded into the library.
+  */
+  private readonly resolvedArtwork = signal<{ id: number; path: string } | null>(null);
+
+  private readonly unlisteners: UnlistenFn[] = [];
+
+  /**
+  Generation counter for user-initiated playback starts. Bumped by
+  `play()`, `next()`, `previous()` and `advanceFromQueue()` so an
+  in-flight `next()` skip-walk (see below) can detect that a newer
+  start superseded it and abort instead of racing to play a stale
+  candidate over whatever the user just started.
+  */
+  private playSeq = 0;
+
+  /**
+  Set by `tryPlay` when its failure was a network library being
+  offline or not responding (the file itself may be fine), so the
+  skip-walks in `next()` and `advanceFromQueue()` step past the rest
+  of that share instead of trying, and timing out on, every track.
+  */
+  private lastFailureUnreachable = false;
+
+  /**
+  Bumped by `clearQueue()`; see `advanceFromQueue()`.
+  */
+  private queueGeneration = 0;
+
+  /**
+  The track id the engine has been told to pre-queue behind the
+  current one, or null. Recorded *before* the invoke goes out so a
+  burst of queue edits dedupes in issue order — the engine applies
+  the commands in that same order, so the last one wins on both
+  sides. Cleared wherever the engine drops its playlist: a fresh
+  load (`tryPlay`), Stop, and a completed gapless switch.
+  */
+  private prefetched: number | null = null;
+  /**
+  Generation of `prefetchNext` calls, to ignore a stale failure.
+  */
+  private prefetchSeq = 0;
+
   readonly currentTrackId = signal<number | null>(null);
   readonly state = signal<PlaybackState>('stopped');
   readonly positionMs = signal<number>(0);
@@ -123,59 +182,46 @@ export class PlaybackService implements OnDestroy {
   readonly volume = signal<number>(100);
 
   /**
-   * The track that played immediately before the current one, as
-   * reported by the engine on each `playback:track-changed` event.
-   * Backs `previous()` — restart-vs-go-back semantics.
-   */
+  The track that played immediately before the current one, as
+  reported by the engine on each `playback:track-changed` event.
+  Backs `previous()` — restart-vs-go-back semantics.
+  */
   readonly previousTrackId = signal<number | null>(null);
 
   /**
-   * Up-next queue. Plain TrackRow[] so the Now Playing panel can render
-   * full metadata without re-fetching. Owned by the frontend; the
-   * engine plays whatever play() is invoked with.
-   */
+  Up-next queue. Plain TrackRow[] so the Now Playing panel can render
+  full metadata without re-fetching. Owned by the frontend; the
+  engine plays whatever play() is invoked with.
+  */
   readonly queue = signal<TrackRow[]>([]);
 
   /**
-   * Output device the engine last reported via `playback:device-changed`
-   * (e.g. after a hardware switch or an exclusive-mode handoff).
-   */
+  Output device the engine last reported via `playback:device-changed`
+  (e.g. after a hardware switch or an exclusive-mode handoff).
+  */
   readonly currentDevice = signal<CurrentDevice | null>(null);
 
   /**
-   * Artwork resolved for a track not present in `library.tracks` (queue /
-   * album-grid playback). Written by `ensureArtwork` on success and
-   * consulted first so a repeat `track-changed` for the same id doesn't
-   * re-invoke the backend. `#computeCurrentArtworkPath` falls back to it
-   * when the row isn't loaded into the library.
-   */
-  private readonly resolvedArtwork = signal<{ id: number; path: string } | null>(null);
-
-  /**
-   * Last user-facing failure (e.g. "File not found"). Shared with the
-   * rest of the UI through UiService; kept here as an alias so
-   * playback callers and specs read it from the service they hold.
-   */
+  Last user-facing failure (e.g. "File not found"). Shared with the
+  rest of the UI through UiService; kept here as an alias so
+  playback callers and specs read it from the service they hold.
+  */
   readonly lastError = this.ui.lastError;
 
-  private readonly unlisteners: UnlistenFn[] = [];
+  /**
+  Whether a track is audibly active — `loading` is the sub-second
+  window between the click and mpv's FileLoaded, and should already
+  present as "pause-able".
+  */
+  readonly isActive = computed(this.#computeIsActive.bind(this));
 
   /**
-   * Generation counter for user-initiated playback starts. Bumped by
-   * `play()`, `next()`, `previous()` and `advanceFromQueue()` so an
-   * in-flight `next()` skip-walk (see below) can detect that a newer
-   * start superseded it and abort instead of racing to play a stale
-   * candidate over whatever the user just started.
-   */
-  private playSeq = 0;
+  Cover for the current track, via the library's cached rows.
+  */
+  readonly currentArtworkPath = computed(this.#computeCurrentArtworkPath.bind(this));
 
   constructor() {
     void this.subscribeEvents();
-  }
-
-  ngOnDestroy(): void {
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
   }
 
   private async subscribeEvents(): Promise<void> {
@@ -185,10 +231,12 @@ export class PlaybackService implements OnDestroy {
         (payload) => {
           this.currentTrackId.set(payload.track_id);
           this.previousTrackId.set(payload.prev_track_id);
-          if (payload.track_id !== null) {
-            void this.ensureArtwork(payload.track_id);
-            void this.prefetchNext(payload.track_id);
+          if (payload.track_id === null) {
+            return;
           }
+
+          void this.ensureArtwork(payload.track_id);
+          void this.prefetchNext(payload.track_id);
         },
       ),
       await this.tauri.listen<{ state: PlaybackState }>('playback:state-changed', (payload) =>
@@ -269,7 +317,154 @@ export class PlaybackService implements OnDestroy {
     await this.syncVolumeFromPrefs();
   }
 
-  /** State-aware play/pause — used by both the transport bar and the tray. */
+  #computeIsActive(): boolean {
+    const s = this.state();
+    return s === 'playing' || s === 'loading';
+  }
+
+  #computeCurrentArtworkPath(): string | null {
+    const id = this.currentTrackId();
+    if (id === null) return null;
+    const fromLibrary = this.library.tracksById().get(id)?.artworkPath ?? null;
+    if (fromLibrary !== null) return fromLibrary;
+    const resolved = this.resolvedArtwork();
+    return resolved?.id === id ? resolved.path : null;
+  }
+
+  /**
+  Kick off a cover lookup for a track that has none cached yet — either
+  in `library.tracks` or in `resolvedArtwork` (rows played from the
+  queue / album grid never land in `library.tracks`).
+  */
+  private async ensureArtwork(trackId: number): Promise<void> {
+    const row = this.library.tracksById().get(trackId);
+    if (row?.artworkPath) return;
+    const cached = this.resolvedArtwork();
+    if (cached?.id === trackId) return;
+    try {
+      const path = await this.library.resolveTrackArtwork(trackId);
+      if (path !== null) this.resolvedArtwork.set({ id: trackId, path });
+    } catch {
+      // Artwork is decorative; never surface lookup failures.
+    }
+  }
+
+  /**
+  Mirror the backend's `missing_source` flag onto the loaded rows so
+  the track list dims the row without a full refetch.
+  */
+  private markMissing(trackId: number, message: string): void {
+    if (!message.startsWith('File not found')) return;
+    this.library.tracks.update((rows) =>
+      rows.map((t) => (t.id === trackId && !t.missing ? { ...t, missing: true } : t)),
+    );
+    this.queue.update((rows) =>
+      rows.map((t) => (t.id === trackId && !t.missing ? { ...t, missing: true } : t)),
+    );
+  }
+
+  private async syncVolumeFromPrefs(): Promise<void> {
+    try {
+      const prefs = await this.tauri.invoke<{ volume?: number | null } | null>('get_audio_prefs');
+      const v = prefs?.volume;
+      if (typeof v === 'number' && Number.isFinite(v))
+        this.volume.set(Math.min(100, Math.max(0, v)));
+    } catch {
+      // Cosmetic: keep the default until the next volume event.
+    }
+  }
+
+  /**
+  A fresh record of the shares one skip-walk found unreachable.
+  */
+  private unreachableShares(): UnreachableShares {
+    return new UnreachableShares(() => this.tauri.invoke<string[]>('network_library_roots'));
+  }
+
+  /**
+  The track that would follow `afterId`: the queue head, else the
+  next non-missing row in the visible list. Pure — no playback.
+  */
+  private nextCandidate(afterId: number): number | null {
+    const head = this.queue().find((t) => !t.missing);
+    if (head) return head.id;
+    const rows = this.library.tracks();
+    const start = rows.findIndex((t) => t.id === afterId);
+    if (start === -1) return null;
+    const row = rows.slice(start + 1).find((t) => !t.missing);
+    return row ? row.id : null;
+  }
+
+  /**
+  Hand the engine the next track so EOF switches gaplessly instead
+  of stopping, reopening the audio device and waiting for us. A
+  failed prefetch (missing file) just leaves the normal EOF path.
+  */
+  private async prefetchNext(afterId: number): Promise<void> {
+    const seq = ++this.prefetchSeq;
+    const cand = this.nextCandidate(afterId);
+    if (cand === this.prefetched) return;
+    this.prefetched = cand;
+    try {
+      await (cand === null
+        ? this.tauri.invoke<void>('clear_prefetch')
+        : this.tauri.invoke<void>('prefetch_next', { trackId: cand }));
+    } catch {
+      // A later call may already have superseded this one; only
+      // forget the record if it is still ours.
+      if (seq === this.prefetchSeq) this.prefetched = null;
+    }
+  }
+
+  /**
+  Re-evaluate the pre-queued track after the queue changed.
+  */
+  private refreshPrefetch(): void {
+    const current = this.currentTrackId();
+    if (current !== null) void this.prefetchNext(current);
+  }
+
+  /**
+  The engine rolled into `nextId` on its own. Whatever we thought was
+  pre-queued, a queue entry for the track now playing is consumed —
+  leaving it would play the same song twice.
+  */
+  private onPrefetchedStarted(nextId: number): void {
+    this.queue.update((q) => {
+      const i = q.findIndex((t) => t.id === nextId);
+      return i === -1 ? q : q.filter((_, idx) => idx !== i);
+    });
+    this.prefetched = null;
+  }
+
+  /**
+  play(), reporting whether the engine accepted the track.
+  */
+  private async tryPlay(trackId: number): Promise<boolean> {
+    // `loadfile replace` discards whatever the engine had pre-queued.
+    this.prefetched = null;
+    this.lastFailureUnreachable = false;
+    try {
+      await this.tauri.invoke<void>('play_track', { trackId });
+      this.ui.clearError();
+      return true;
+    } catch (error) {
+      const message = toErrorMessage(error);
+      this.ui.reportError(message);
+      this.markMissing(trackId, message);
+      this.lastFailureUnreachable = isNetworkUnreachable(message);
+      return false;
+    }
+  }
+
+  ngOnDestroy(): void {
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
+  }
+
+  /**
+  State-aware play/pause — used by both the transport bar and the tray.
+  */
   async togglePlay(): Promise<void> {
     switch (this.state()) {
       // `loading` means a file is being started — audio follows within
@@ -289,77 +484,12 @@ export class PlaybackService implements OnDestroy {
     }
   }
 
-  /** Start a track; resolves to whether the engine accepted it. */
+  /**
+  Start a track; resolves to whether the engine accepted it.
+  */
   async play(trackId: number): Promise<boolean> {
     this.playSeq++;
     return this.tryPlay(trackId);
-  }
-
-  /**
-   * Whether a track is audibly active — `loading` is the sub-second
-   * window between the click and mpv's FileLoaded, and should already
-   * present as "pause-able".
-   */
-  readonly isActive = computed(this.#computeIsActive.bind(this));
-
-  /** Cover for the current track, via the library's cached rows. */
-  readonly currentArtworkPath = computed(this.#computeCurrentArtworkPath.bind(this));
-
-  #computeIsActive(): boolean {
-    const s = this.state();
-    return s === 'playing' || s === 'loading';
-  }
-
-  #computeCurrentArtworkPath(): string | null {
-    const id = this.currentTrackId();
-    if (id === null) return null;
-    const fromLibrary = this.library.tracksById().get(id)?.artworkPath ?? null;
-    if (fromLibrary !== null) return fromLibrary;
-    const resolved = this.resolvedArtwork();
-    return resolved?.id === id ? resolved.path : null;
-  }
-
-  /**
-   * Kick off a cover lookup for a track that has none cached yet — either
-   * in `library.tracks` or in `resolvedArtwork` (rows played from the
-   * queue / album grid never land in `library.tracks`).
-   */
-  private async ensureArtwork(trackId: number): Promise<void> {
-    const row = this.library.tracksById().get(trackId);
-    if (row?.artworkPath) return;
-    const cached = this.resolvedArtwork();
-    if (cached?.id === trackId) return;
-    try {
-      const path = await this.library.resolveTrackArtwork(trackId);
-      if (path !== null) this.resolvedArtwork.set({ id: trackId, path });
-    } catch {
-      // Artwork is decorative; never surface lookup failures.
-    }
-  }
-
-  /**
-   * Set by `tryPlay` when its failure was a network library being
-   * offline or not responding (the file itself may be fine), so the
-   * skip-walks in `next()` and `advanceFromQueue()` step past the rest
-   * of that share instead of trying, and timing out on, every track.
-   */
-  private lastFailureUnreachable = false;
-
-  /** Bumped by `clearQueue()`; see `advanceFromQueue()`. */
-  private queueGeneration = 0;
-
-  /**
-   * Mirror the backend's `missing_source` flag onto the loaded rows so
-   * the track list dims the row without a full refetch.
-   */
-  private markMissing(trackId: number, message: string): void {
-    if (!message.startsWith('File not found')) return;
-    this.library.tracks.update((rows) =>
-      rows.map((t) => (t.id === trackId && !t.missing ? { ...t, missing: true } : t)),
-    );
-    this.queue.update((rows) =>
-      rows.map((t) => (t.id === trackId && !t.missing ? { ...t, missing: true } : t)),
-    );
   }
 
   // Transport controls never throw: a failed engine call is reported
@@ -382,17 +512,6 @@ export class PlaybackService implements OnDestroy {
     await this.ui.guard(this.tauri.invoke<void>('seek', { positionMs }));
   }
 
-  private async syncVolumeFromPrefs(): Promise<void> {
-    try {
-      const prefs = await this.tauri.invoke<{ volume?: number | null } | null>('get_audio_prefs');
-      const v = prefs?.volume;
-      if (typeof v === 'number' && Number.isFinite(v))
-        this.volume.set(Math.min(100, Math.max(0, v)));
-    } catch {
-      // Cosmetic: keep the default until the next volume event.
-    }
-  }
-
   async setVolume(volume: number): Promise<void> {
     await this.ui.guard(this.tauri.invoke<void>('set_volume', { volume }));
   }
@@ -401,7 +520,9 @@ export class PlaybackService implements OnDestroy {
     this.enqueueAll([track]);
   }
 
-  /** Append several rows with one queue write and one prefetch pass. */
+  /**
+  Append several rows with one queue write and one prefetch pass.
+  */
   enqueueAll(tracks: readonly TrackRow[]): void {
     this.updateQueue((q) => [...q, ...tracks]);
   }
@@ -410,16 +531,18 @@ export class PlaybackService implements OnDestroy {
     this.playNextAll([track]);
   }
 
-  /** Prepend several rows, in the given order, ahead of the queue. */
+  /**
+  Prepend several rows, in the given order, ahead of the queue.
+  */
   playNextAll(tracks: readonly TrackRow[]): void {
     this.updateQueue((q) => [...tracks, ...q]);
   }
 
   /**
-   * Arbitrary queue rewrite. Every mutation must come through here (or
-   * a helper that does) so the engine's pre-queued track follows the
-   * new head.
-   */
+  Arbitrary queue rewrite. Every mutation must come through here (or
+  a helper that does) so the engine's pre-queued track follows the
+  new head.
+  */
   updateQueue(update: (queue: readonly TrackRow[]) => TrackRow[]): void {
     this.queue.update((q) => update(q));
     this.refreshPrefetch();
@@ -445,18 +568,18 @@ export class PlaybackService implements OnDestroy {
   }
 
   /**
-   * Pop the head of the queue and start playing it. Keeps popping and
-   * discarding on failure — via `tryPlay`, which reports and flags the
-   * track itself — until one starts or the queue drains, so a single
-   * bad queued file doesn't get reported as "started" and stall
-   * `next()` before it falls through to the on-screen list.
-   *
-   * A track whose network library is unreachable is not discarded: the
-   * file is fine, the NAS is not. It and every other queued track on
-   * that share are stepped past and put back at the front of the queue,
-   * in order, so they play once the share is back. `shares` carries
-   * what this walk has learned into `next()`'s list walk.
-   */
+  Pop the head of the queue and start playing it. Keeps popping and
+  discarding on failure — via `tryPlay`, which reports and flags the
+  track itself — until one starts or the queue drains, so a single
+  bad queued file doesn't get reported as "started" and stall
+  `next()` before it falls through to the on-screen list.
+  
+  A track whose network library is unreachable is not discarded: the
+  file is fine, the NAS is not. It and every other queued track on
+  that share are stepped past and put back at the front of the queue,
+  in order, so they play once the share is back. `shares` carries
+  what this walk has learned into `next()`'s list walk.
+  */
   async advanceFromQueue(
     shares: UnreachableShares = this.unreachableShares(),
   ): Promise<TrackRow | null> {
@@ -494,77 +617,27 @@ export class PlaybackService implements OnDestroy {
         restoreKept();
         return null;
       }
-      if (this.lastFailureUnreachable) {
-        await shares.markDown(head.filePath);
-        if (seq !== this.playSeq) {
-          restoreKept();
-          return null;
-        }
+      if (!this.lastFailureUnreachable) {
+        continue;
+      }
+
+      await shares.markDown(head.filePath);
+      if (seq !== this.playSeq) {
+        restoreKept();
+        return null;
       }
     }
   }
 
-  /** A fresh record of the shares one skip-walk found unreachable. */
-  private unreachableShares(): UnreachableShares {
-    return new UnreachableShares(() => this.tauri.invoke<string[]>('network_library_roots'));
-  }
-
   /**
-   * The track id the engine has been told to pre-queue behind the
-   * current one, or null. Recorded *before* the invoke goes out so a
-   * burst of queue edits dedupes in issue order — the engine applies
-   * the commands in that same order, so the last one wins on both
-   * sides. Cleared wherever the engine drops its playlist: a fresh
-   * load (`tryPlay`), Stop, and a completed gapless switch.
-   */
-  private prefetched: number | null = null;
-  /** Generation of `prefetchNext` calls, to ignore a stale failure. */
-  private prefetchSeq = 0;
-
-  /**
-   * The track that would follow `afterId`: the queue head, else the
-   * next non-missing row in the visible list. Pure — no playback.
-   */
-  private nextCandidate(afterId: number): number | null {
-    const head = this.queue().find((t) => !t.missing);
-    if (head) return head.id;
-    const rows = this.library.tracks();
-    const start = rows.findIndex((t) => t.id === afterId);
-    if (start === -1) return null;
-    const row = rows.slice(start + 1).find((t) => !t.missing);
-    return row ? row.id : null;
-  }
-
-  /**
-   * Hand the engine the next track so EOF switches gaplessly instead
-   * of stopping, reopening the audio device and waiting for us. A
-   * failed prefetch (missing file) just leaves the normal EOF path.
-   */
-  private async prefetchNext(afterId: number): Promise<void> {
-    const seq = ++this.prefetchSeq;
-    const cand = this.nextCandidate(afterId);
-    if (cand === this.prefetched) return;
-    this.prefetched = cand;
-    try {
-      await (cand === null
-        ? this.tauri.invoke<void>('clear_prefetch')
-        : this.tauri.invoke<void>('prefetch_next', { trackId: cand }));
-    } catch {
-      // A later call may already have superseded this one; only
-      // forget the record if it is still ours.
-      if (seq === this.prefetchSeq) this.prefetched = null;
-    }
-  }
-
-  /**
-   * Drop the engine's pre-queued track, then re-derive one from the
-   * current queue and list.
-   *
-   * Used when the track that was pre-queued is about to stop existing:
-   * `refreshPrefetch` alone would re-derive the same candidate from a
-   * list that has not been reloaded yet and dedupe itself into a no-op,
-   * leaving the engine armed to roll into a file that is gone.
-   */
+  Drop the engine's pre-queued track, then re-derive one from the
+  current queue and list.
+  
+  Used when the track that was pre-queued is about to stop existing:
+  `refreshPrefetch` alone would re-derive the same candidate from a
+  list that has not been reloaded yet and dedupe itself into a no-op,
+  leaving the engine armed to roll into a file that is gone.
+  */
   async resetPrefetch(): Promise<void> {
     this.prefetchSeq += 1;
     this.prefetched = null;
@@ -572,45 +645,26 @@ export class PlaybackService implements OnDestroy {
     this.refreshPrefetch();
   }
 
-  /** Re-evaluate the pre-queued track after the queue changed. */
-  private refreshPrefetch(): void {
-    const current = this.currentTrackId();
-    if (current !== null) void this.prefetchNext(current);
-  }
-
   /**
-   * The engine rolled into `nextId` on its own. Whatever we thought was
-   * pre-queued, a queue entry for the track now playing is consumed —
-   * leaving it would play the same song twice.
-   */
-  private onPrefetchedStarted(nextId: number): void {
-    this.queue.update((q) => {
-      const i = q.findIndex((t) => t.id === nextId);
-      return i === -1 ? q : q.filter((_, idx) => idx !== i);
-    });
-    this.prefetched = null;
-  }
-
-  /**
-   * "Next": the queue head if any, otherwise the row after `afterId`
-   * (default: the current track) in the list on screen (All Songs, or
-   * the open playlist). Rows flagged missing are skipped, and a row
-   * that fails to start (file gone but not yet flagged) is skipped too,
-   * so one bad file never stops the playlist. Returns the track that
-   * started, or null at the end of the list.
-   *
-   * The skip-walk is bounded (25 consecutive failures) and cancellable:
-   * `playSeq` is snapshotted once `advanceFromQueue()` has settled, and
-   * re-checked after every awaited `tryPlay` so a walk grinding through
-   * an unmounted drive backs off the moment a newer user-initiated start
-   * (`play()`, `next()`, `previous()`, `advanceFromQueue()`) supersedes
-   * it, rather than racing an IPC call + DB write + list re-render per
-   * row against whatever the user just started.
-   *
-   * `afterId` exists because the engine sends `track-changed: null`
-   * right after `track-ended`; by the time an awaited step resumes,
-   * `currentTrackId` may already be null.
-   */
+  "Next": the queue head if any, otherwise the row after `afterId`
+  (default: the current track) in the list on screen (All Songs, or
+  the open playlist). Rows flagged missing are skipped, and a row
+  that fails to start (file gone but not yet flagged) is skipped too,
+  so one bad file never stops the playlist. Returns the track that
+  started, or null at the end of the list.
+  
+  The skip-walk is bounded (25 consecutive failures) and cancellable:
+  `playSeq` is snapshotted once `advanceFromQueue()` has settled, and
+  re-checked after every awaited `tryPlay` so a walk grinding through
+  an unmounted drive backs off the moment a newer user-initiated start
+  (`play()`, `next()`, `previous()`, `advanceFromQueue()`) supersedes
+  it, rather than racing an IPC call + DB write + list re-render per
+  row against whatever the user just started.
+  
+  `afterId` exists because the engine sends `track-changed: null`
+  right after `track-ended`; by the time an awaited step resumes,
+  `currentTrackId` may already be null.
+  */
   async next(afterId: number | null = this.currentTrackId()): Promise<TrackRow | null> {
     const shares = this.unreachableShares();
     const fromQueue = await this.advanceFromQueue(shares);
@@ -620,12 +674,12 @@ export class PlaybackService implements OnDestroy {
     const start = afterId === null ? -1 : rows.findIndex((t) => t.id === afterId);
     if (start === -1 && afterId !== null) return null;
     let failCount = 0;
-    for (const candidate of rows.slice(start + 1)) {
-      if (candidate.missing) continue;
+    const candidates = rows.slice(start + 1);
+    for (const candidate of candidates) {
       // Every later track on a share that is down would fail the same
       // way, each after a network timeout: step past them all, and keep
       // walking toward something playable.
-      if (shares.isDown(candidate.filePath)) continue;
+      if (candidate.missing || shares.isDown(candidate.filePath)) continue;
       if (seq !== this.playSeq) return null;
       const started = await this.tryPlay(candidate.id);
       if (seq !== this.playSeq) return null;
@@ -645,24 +699,6 @@ export class PlaybackService implements OnDestroy {
     return null;
   }
 
-  /** play(), reporting whether the engine accepted the track. */
-  private async tryPlay(trackId: number): Promise<boolean> {
-    // `loadfile replace` discards whatever the engine had pre-queued.
-    this.prefetched = null;
-    this.lastFailureUnreachable = false;
-    try {
-      await this.tauri.invoke<void>('play_track', { trackId });
-      this.ui.clearError();
-      return true;
-    } catch (error) {
-      const message = toErrorMessage(error);
-      this.ui.reportError(message);
-      this.markMissing(trackId, message);
-      this.lastFailureUnreachable = isNetworkUnreachable(message);
-      return false;
-    }
-  }
-
   clearQueue(): void {
     this.queueGeneration++;
     this.queue.set([]);
@@ -670,16 +706,16 @@ export class PlaybackService implements OnDestroy {
   }
 
   /**
-   * Standard player semantics: past the 3-second grace window, "previous"
-   * restarts the current track rather than hopping back a track. Within
-   * the window, it goes back to whatever the engine last reported via
-   * `previousTrackId` (fed by `playback:track-changed`'s `prev_track_id`);
-   * with no such track, it falls back to restarting.
-   */
+  Standard player semantics: past the 3-second grace window, "previous"
+  restarts the current track rather than hopping back a track. Within
+  the window, it goes back to whatever the engine last reported via
+  `previousTrackId` (fed by `playback:track-changed`'s `prev_track_id`);
+  with no such track, it falls back to restarting.
+  */
   async previous(): Promise<void> {
     this.playSeq++;
     const prevId = this.previousTrackId();
-    if (this.positionMs() <= 3000 && prevId !== null) {
+    if (prevId !== null && this.positionMs() <= 3000) {
       await this.play(prevId);
       return;
     }
@@ -688,54 +724,66 @@ export class PlaybackService implements OnDestroy {
 }
 
 /**
- * Whether a `play_track` error means the track's network library is
- * unreachable (offline or not responding) rather than the file being
- * gone. Matches the wording of `Reachability::error_message` in
- * src-tauri/src/library/network.rs.
- */
+Whether a `play_track` error means the track's network library is
+unreachable (offline or not responding) rather than the file being
+gone. Matches the wording of `Reachability::error_message` in
+src-tauri/src/library/network.rs.
+*/
 export function isNetworkUnreachable(message: string): boolean {
   return message.startsWith('The network library ');
 }
 
 /**
- * Network library roots that one skip-walk found unreachable. The roots
- * are fetched (without probing anything) the first time a track fails
- * that way; a track whose root cannot be told is skipped on its own.
- */
+Network library roots that one skip-walk found unreachable. The roots
+are fetched (without probing anything) the first time a track fails
+that way; a track whose root cannot be told is skipped on its own.
+*/
 export class UnreachableShares {
   private roots: Promise<string[]> | null = null;
   private readonly down: string[] = [];
 
   constructor(private readonly loadRoots: () => Promise<string[]>) {}
 
-  /** Whether `path` lies on a share already found unreachable. */
+  private async loadRootsOrNone(): Promise<string[]> {
+    try {
+      return await this.loadRoots();
+    } catch (error) {
+      console.error('failed to read network library roots', error);
+      return [];
+    }
+  }
+
+  /**
+  Whether `path` lies on a share already found unreachable.
+  */
   isDown(path: string): boolean {
     return this.down.some((root) => isPathUnder(root, path));
   }
 
-  /** Record the share holding `path` as unreachable for this walk. */
+  /**
+  Record the share holding `path` as unreachable for this walk.
+  */
   async markDown(path: string): Promise<void> {
-    this.roots ??= this.loadRoots().catch((error: unknown) => {
-      console.error('failed to read network library roots', error);
-      return [];
-    });
+    this.roots ??= this.loadRootsOrNone();
     const roots = await this.roots;
     this.down.push(roots.find((root) => isPathUnder(root, path)) ?? path);
   }
 }
 
 /**
- * Whether `path` is `root` or inside it, compared by path segment with
- * either separator and without case. Lenient on purpose: it only
- * decides which tracks a walk skips, never anything on disk.
- */
+Whether `path` is `root` or inside it, compared by path segment with
+either separator and without case. Lenient on purpose: it only
+decides which tracks a walk skips, never anything on disk.
+*/
 export function isPathUnder(root: string, path: string): boolean {
   const r = comparablePath(root);
   const p = comparablePath(path);
   return p === r || p.startsWith(r + '/');
 }
 
-/** `p` with `/` separators, no trailing separator, and case folded. */
+/**
+`p` with `/` separators, no trailing separator, and case folded.
+*/
 function comparablePath(p: string): string {
   return p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
 }

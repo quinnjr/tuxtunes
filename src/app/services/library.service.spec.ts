@@ -18,7 +18,8 @@ function build(invoke: InvokeMock): {
     return () => undefined;
   });
   const emit = (event: string, payload: unknown = undefined) => {
-    for (const h of listeners.get(event) ?? []) h(payload);
+    const handlers = listeners.get(event) ?? [];
+    for (const h of handlers) h(payload);
   };
   const stubTauri = { invoke: invokeSpy, listen } as unknown as TauriService;
   const injector = Injector.create({
@@ -87,10 +88,7 @@ describe('LibraryService', () => {
   });
 
   it('refreshTracks() raises then clears the loading flag', async () => {
-    let release: (rows: unknown[]) => void = () => {};
-    const gate = new Promise<unknown[]>((resolve) => {
-      release = resolve;
-    });
+    const { promise: gate, resolve: release } = Promise.withResolvers<unknown[]>();
     const { svc } = build(() => gate);
 
     const pending = svc.refreshTracks();
@@ -135,7 +133,7 @@ describe('LibraryService', () => {
     svc.setSearch('  hello  ');
     expect(svc.search()).toBe('  hello  ');
     expect(svc.filters().search).toBe('hello');
-    svc.setSearch('   ');
+    svc.setSearch(' '.repeat(3));
     expect(svc.filters().search).toBeNull();
   });
 
@@ -496,7 +494,7 @@ describe('LibraryService playlists', () => {
     await Promise.resolve(); // listener registration settles
     invoke.mockClear();
     emit('library:external-change');
-    await new Promise((r) => setTimeout(r));
+    await new Promise((r) => setTimeout(r, 0));
     expect(invoke).toHaveBeenCalledWith('list_playlists');
     expect(invoke).toHaveBeenCalledWith('list_tracks', expect.anything());
     expect(invoke).toHaveBeenCalledWith('get_library_stats');
@@ -509,7 +507,7 @@ describe('LibraryService playlists', () => {
     await Promise.resolve();
     invoke.mockClear();
     emit('library:external-change');
-    await new Promise((r) => setTimeout(r));
+    await new Promise((r) => setTimeout(r, 0));
     expect(invoke).toHaveBeenCalledWith('open_playlist', { playlistId: 9 });
     expect(invoke).not.toHaveBeenCalledWith('list_tracks', expect.anything());
   });
@@ -588,7 +586,7 @@ describe('LibraryService playlists', () => {
     });
     await Promise.resolve();
     expect(() => emit('library:external-change')).not.toThrow();
-    await new Promise((r) => setTimeout(r));
+    await new Promise((r) => setTimeout(r, 0));
   });
 
   it('ignores a stale open_playlist response after switching playlists', async () => {
@@ -691,17 +689,17 @@ describe('LibraryService.resolveTrackArtwork', () => {
   });
 
   it('addFolderFromPicker returns null on cancel and refreshes on success', async () => {
-    let cancelled = true;
+    let isCancelled = true;
     const { svc, invoke } = build(async (cmd) => {
       if (cmd === 'pick_and_add_folder')
-        return cancelled ? null : { added: 2, skipped: 1, failed: [] };
+        return isCancelled ? null : { added: 2, skipped: 1, failed: [] };
       if (cmd === 'get_library_stats')
         return { track_count: 3, total_duration_ms: 0, total_size_bytes: 0 };
       return [];
     });
     expect(await svc.addFolderFromPicker()).toBeNull();
     expect(invoke).not.toHaveBeenCalledWith('list_tracks', expect.anything());
-    cancelled = false;
+    isCancelled = false;
     expect(await svc.addFolderFromPicker()).toEqual({ added: 2, skipped: 1, failed: [] });
     expect(invoke).toHaveBeenCalledWith('list_tracks', expect.anything());
     expect(svc.stats()?.trackCount).toBe(3);

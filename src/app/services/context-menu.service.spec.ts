@@ -65,15 +65,15 @@ describe('ContextMenuService', () => {
 
   it('run() awaits async actions', async () => {
     const svc = new ContextMenuService();
-    let resolved = false;
+    let isResolved = false;
     await svc.run({
       label: 'Async',
       action: async () => {
         await new Promise((r) => setTimeout(r, 1));
-        resolved = true;
+        isResolved = true;
       },
     });
-    expect(resolved).toBe(true);
+    expect(isResolved).toBe(true);
   });
 
   it('run() skips the action when disabled', async () => {

@@ -61,14 +61,34 @@ export class App implements OnInit {
   private readonly library = inject(LibraryService);
   private readonly playback = inject(PlaybackService);
   private readonly document = inject(DOCUMENT);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly appDestroyRef = inject(DestroyRef);
+
+  protected readonly ui = inject(UiService);
+  protected readonly win = inject(WindowService);
+
+  /**
+  Keyboard media keys while the window has focus. Desktops that grab
+  these keys globally route them through MPRIS and the webview never
+  sees them; this covers bare compositors, X11 without a settings
+  daemon, and Windows. WebKitGTK reports the single play/pause key as
+  `MediaPlay` (its toggle identity survives only in `event.code`),
+  Chromium as `MediaPlayPause`; both mean toggle, as they do for every
+  media-key daemon. Auto-repeat is ignored so a held key acts once.
+  */
+  readonly onMediaKey = (event: KeyboardEvent): void => {
+    const run = MEDIA_KEYS[event.key];
+    if (run === undefined) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    void run(this.playback);
+  };
 
   constructor() {
     // Capture phase: dialogs stop keydown propagation to keep their
     // text-entry shortcuts local, and a bubble-phase HostListener
     // would never see a transport key pressed while one is open.
     this.document.addEventListener('keydown', this.onMediaKey, { capture: true });
-    this.destroyRef.onDestroy(() =>
+    this.appDestroyRef.onDestroy(() =>
       this.document.removeEventListener('keydown', this.onMediaKey, { capture: true }),
     );
     // Restore before the children mount: the track list fetches on
@@ -76,8 +96,6 @@ export class App implements OnInit {
     this.restoreView();
     effect(() => this.saveView());
   }
-  protected readonly ui = inject(UiService);
-  protected readonly win = inject(WindowService);
 
   private restoreView(): void {
     const saved = readSavedView();
@@ -109,7 +127,9 @@ export class App implements OnInit {
     try {
       localStorage.setItem(VIEW_KEY, JSON.stringify(view));
     } catch {
-      /* storage disabled or full: the view just isn't remembered */
+      /*
+      storage disabled or full: the view just isn't remembered
+      */
     }
   }
 
@@ -118,28 +138,11 @@ export class App implements OnInit {
   }
 
   /**
-   * Keyboard media keys while the window has focus. Desktops that grab
-   * these keys globally route them through MPRIS and the webview never
-   * sees them; this covers bare compositors, X11 without a settings
-   * daemon, and Windows. WebKitGTK reports the single play/pause key as
-   * `MediaPlay` (its toggle identity survives only in `event.code`),
-   * Chromium as `MediaPlayPause`; both mean toggle, as they do for every
-   * media-key daemon. Auto-repeat is ignored so a held key acts once.
-   */
-  readonly onMediaKey = (event: KeyboardEvent): void => {
-    const run = MEDIA_KEYS[event.key];
-    if (run === undefined) return;
-    event.preventDefault();
-    if (event.repeat) return;
-    void run(this.playback);
-  };
-
-  /**
-   * F11 toggles fullscreen on Linux and Windows. The caption button's
-   * Alt-click does the same, but many Linux window managers grab
-   * Alt+click for their own move/resize before the webview sees it,
-   * so a keyboard route is the reliable one.
-   */
+  F11 toggles fullscreen on Linux and Windows. The caption button's
+  Alt-click does the same, but many Linux window managers grab
+  Alt+click for their own move/resize before the webview sees it,
+  so a keyboard route is the reliable one.
+  */
   @HostListener('document:keydown.F11', ['$event'])
   onFullscreenKey(event: Event): void {
     if (!this.win.customControls()) return;
@@ -148,12 +151,12 @@ export class App implements OnInit {
   }
 
   /**
-   * The app draws its own context menus; the WebKit default never
-   * belongs in the UI. Two exceptions keep it: editable elements
-   * (paste, spell-check) and a live text selection — right-click →
-   * Copy on selected text (a track title, an error message) has no
-   * in-app replacement.
-   */
+  The app draws its own context menus; the WebKit default never
+  belongs in the UI. Two exceptions keep it: editable elements
+  (paste, spell-check) and a live text selection — right-click →
+  Copy on selected text (a track title, an error message) has no
+  in-app replacement.
+  */
   @HostListener('document:contextmenu', ['$event'])
   onDocumentContextMenu(event: MouseEvent): void {
     const target = event.target as HTMLElement | null;
@@ -164,7 +167,7 @@ export class App implements OnInit {
     ) {
       return;
     }
-    const selection = globalThis.getSelection();
+    const selection = getSelection();
     if (selection !== null && !selection.isCollapsed && selection.toString().length > 0) {
       return;
     }
@@ -172,7 +175,9 @@ export class App implements OnInit {
   }
 }
 
-/** `KeyboardEvent.key` media-key names and the transport action each drives. */
+/**
+`KeyboardEvent.key` media-key names and the transport action each drives.
+*/
 export const MEDIA_KEYS: Record<string, (playback: PlaybackService) => Promise<unknown>> = {
   MediaPlayPause: (p) => p.togglePlay(),
   MediaPlay: (p) => p.togglePlay(),
@@ -182,7 +187,9 @@ export const MEDIA_KEYS: Record<string, (playback: PlaybackService) => Promise<u
   MediaTrackPrevious: (p) => p.previous(),
 };
 
-/** localStorage key for the last open view, restored on the next launch. */
+/**
+localStorage key for the last open view, restored on the next launch.
+*/
 export const VIEW_KEY = 'tuxtunes.view';
 
 interface SavedView {
@@ -193,9 +200,13 @@ interface SavedView {
   activePlaylistId: number | null;
   expandedFolders: number[];
   nowPlayingOpen: boolean;
-  /** Column-browser selections; the search box is not remembered. */
+  /**
+  Column-browser selections; the search box is not remembered.
+  */
   columns: Pick<TrackFilters, 'genres' | 'artists' | 'albums'>;
-  /** Added later; absent in views saved by earlier builds. */
+  /**
+  Added later; absent in views saved by earlier builds.
+  */
   playlistAlbumSort?: PlaylistAlbumSort;
 }
 
@@ -228,11 +239,11 @@ const LIBRARY_VIEWS: ReadonlySet<LibraryView> = new Set<LibraryView>([
 const isId = (v: unknown): v is number | null => v === null || typeof v === 'number';
 
 /**
- * Parse the saved view, or null when there is none or it is not the
- * shape we wrote (an older build, a hand-edited value): defaults win
- * over a half-restored view. A playlist or device deleted since the
- * last run is fine — the views render empty for an unknown id.
- */
+Parse the saved view, or null when there is none or it is not the
+shape we wrote (an older build, a hand-edited value): defaults win
+over a half-restored view. A playlist or device deleted since the
+last run is fine — the views render empty for an unknown id.
+*/
 const readSavedView = (): SavedView | null => {
   let v: Partial<SavedView> | null;
   try {
@@ -242,8 +253,7 @@ const readSavedView = (): SavedView | null => {
   } catch {
     return null;
   }
-  if (
-    typeof v !== 'object' ||
+  return typeof v !== 'object' ||
     v === null ||
     typeof v.libraryView !== 'string' ||
     !LIBRARY_VIEWS.has(v.libraryView) ||
@@ -252,7 +262,7 @@ const readSavedView = (): SavedView | null => {
     !isId(v.activeDeviceId) ||
     !isId(v.activePlaylistId) ||
     !Array.isArray(v.expandedFolders) ||
-    !v.expandedFolders.every((id) => typeof id === 'number') ||
+    v.expandedFolders.some((id) => typeof id !== 'number') ||
     typeof v.nowPlayingOpen !== 'boolean' ||
     typeof v.columns !== 'object' ||
     v.columns === null ||
@@ -260,8 +270,6 @@ const readSavedView = (): SavedView | null => {
     !isStringArray(v.columns.artists) ||
     !isStringArray(v.columns.albums) ||
     (v.playlistAlbumSort !== undefined && !isAlbumSort(v.playlistAlbumSort))
-  ) {
-    return null;
-  }
-  return v as SavedView;
+    ? null
+    : (v as SavedView);
 };

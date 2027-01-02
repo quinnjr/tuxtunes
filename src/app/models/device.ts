@@ -1,11 +1,13 @@
-/** How TuxTunes reaches a device. */
+/**
+How TuxTunes reaches a device.
+*/
 export type DeviceKind = 'mtp' | 'wpd' | 'filesystem';
 
 /**
- * One thing selected for a device. Albums carry their
- * `(albumArtist, album)` pair rather than an id, because the library
- * has no albums table — only a grouping over tracks.
- */
+One thing selected for a device. Albums carry their
+`(albumArtist, album)` pair rather than an id, because the library
+has no albums table — only a grouping over tracks.
+*/
 export type SelectionEntry =
   | { kind: 'playlist'; id: number }
   | { kind: 'smart'; id: number }
@@ -17,7 +19,9 @@ export interface Device {
   name: string;
   kind: DeviceKind;
   deviceKey: string;
-  /** Pruning is suppressed: the key could match the wrong hardware. */
+  /**
+  Pruning is suppressed: the key could match the wrong hardware.
+  */
   keyIsWeak: boolean;
   rootPath: string;
   mountPath: string | null;
@@ -67,17 +71,19 @@ export function mapDevice(r: DeviceRaw): Device {
 }
 
 /**
- * Where a device is reached, for display: its mount for a filesystem
- * device, the transport's name otherwise. A WPD/MTP key is an internal
- * serial-and-storage id, not something to show a person.
- */
+Where a device is reached, for display: its mount for a filesystem
+device, the transport's name otherwise. A WPD/MTP key is an internal
+serial-and-storage id, not something to show a person.
+*/
 export function deviceLocation(d: Pick<Device, 'kind' | 'mountPath' | 'deviceKey'>): string {
   if (d.kind === 'wpd') return 'MTP (Windows)';
   if (d.kind === 'mtp') return 'MTP';
   return d.mountPath ?? d.deviceKey;
 }
 
-/** Settings the device panel can change. */
+/**
+Settings the device panel can change.
+*/
 export interface DeviceSettings {
   name: string;
   root_path: string;
@@ -130,7 +136,9 @@ export interface DeviceComplete {
   playlistsWritten: number;
   skipped: number;
   bytesWritten: number;
-  /** The user stopped the run; the counts describe what did land. */
+  /**
+  The user stopped the run; the counts describe what did land.
+  */
   cancelled: boolean;
 }
 
@@ -139,7 +147,9 @@ export interface DeviceFailed {
   error: string;
 }
 
-/** What a sync would do, from `preview_device_sync`. */
+/**
+What a sync would do, from `preview_device_sync`.
+*/
 export interface SyncPlanSummary {
   adds: number;
   replaces: number;

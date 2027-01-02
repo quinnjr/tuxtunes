@@ -6,9 +6,9 @@ export type ConvertFormat = 'flac' | 'm4a';
 export type M4aCodec = 'alac' | 'aac';
 
 /**
- * Mirrors `fs::convert::ConvertPrefs`. Field names are snake_case
- * because they cross the IPC boundary as serde field names.
- */
+Mirrors `fs::convert::ConvertPrefs`. Field names are snake_case
+because they cross the IPC boundary as serde field names.
+*/
 export interface FlacPrefs {
   compression_level: number;
   sample_rate: number | null;
@@ -36,7 +36,9 @@ export interface ConvertProgress {
   current: number;
   total: number;
   title: string;
-  /** Progress through the current file, or null when its duration is unknown. */
+  /**
+  Progress through the current file, or null when its duration is unknown.
+  */
   percent: number | null;
 }
 
@@ -56,7 +58,9 @@ export interface ConvertFailure {
   error: string;
 }
 
-/** Highest-quality defaults, matching the Rust `Default` impls. */
+/**
+Highest-quality defaults, matching the Rust `Default` impls.
+*/
 export const DEFAULT_CONVERT_PREFS: ConvertPrefs = {
   flac: { compression_level: 12, sample_rate: null, bit_depth: null },
   m4a: {
@@ -72,7 +76,9 @@ export const DEFAULT_CONVERT_PREFS: ConvertPrefs = {
   add_to_library: true,
 };
 
-/** Tally of two batches from one run. `format` becomes "a+b" if they differ. */
+/**
+Tally of two batches from one run. `format` becomes "a+b" if they differ.
+*/
 export function mergeComplete(a: ConvertComplete, b: ConvertComplete): ConvertComplete {
   const formats = new Set([...a.format.split('+'), b.format]);
   return {
@@ -89,27 +95,48 @@ export function mergeComplete(a: ConvertComplete, b: ConvertComplete): ConvertCo
 @Injectable({ providedIn: 'root' })
 export class ConvertService implements OnDestroy {
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
+  /**
+  Saves run one at a time so the last reply is the last write.
+  */
+  #saveChain: Promise<unknown> = Promise.resolve();
 
-  /** null until `refresh()` has answered; the UI shows a neutral state. */
+  /**
+  null until `refresh()` has answered; the UI shows a neutral state.
+  */
   readonly available = signal<boolean | null>(null);
   readonly prefs = signal<ConvertPrefs>(DEFAULT_CONVERT_PREFS);
   readonly progress = signal<ConvertProgress | null>(null);
   readonly lastComplete = signal<ConvertComplete | null>(null);
-  /** Per-file failures from the current run; cleared when a run starts. */
+  /**
+  Per-file failures from the current run; cleared when a run starts.
+  */
   readonly failures = signal<ConvertFailure[]>([]);
   /**
-   * Generations of batches the worker has started and not yet reported
-   * complete. Both edges come from the worker's own ordered event
-   * stream, never from the invoke response — a fast-failing batch can
-   * finish before that response arrives. The worker emits exactly one
-   * complete per started batch, cancelled or not, so this drains to
-   * idle on its own.
-   */
+  Generations of batches the worker has started and not yet reported
+  complete. Both edges come from the worker's own ordered event
+  stream, never from the invoke response — a fast-failing batch can
+  finish before that response arrives. The worker emits exactly one
+  complete per started batch, cancelled or not, so this drains to
+  idle on its own.
+  */
   readonly live = signal<ReadonlySet<number>>(new Set());
 
   readonly running = computed(this.#computeRunning.bind(this));
-  /** One line for the last run: "3 converted to FLAC, 1 failed". */
+  /**
+  One line for the last run: "3 converted to FLAC, 1 failed".
+  */
   readonly summary = computed(this.#computeSummary.bind(this));
+
+  constructor() {
+    void this.subscribe();
+    // Known up front, so the context menu can grey out Convert before
+    // the settings tab has ever been opened.
+    void this.tauri
+      .invoke<boolean>('convert_available')
+      .then((ok) => this.available.set(ok))
+      .catch(() => null);
+  }
 
   #computeRunning(): boolean {
     return this.live().size > 0;
@@ -125,25 +152,6 @@ export class ConvertService implements OnDestroy {
     if (c.failed > 0) parts.push(`${c.failed} failed`);
     if (c.cancelled) parts.push(`cancelled with ${c.total - c.converted - c.failed} left`);
     return parts.join(', ');
-  }
-
-  private readonly unlisteners: UnlistenFn[] = [];
-  /** Saves run one at a time so the last reply is the last write. */
-  #saveChain: Promise<unknown> = Promise.resolve();
-
-  constructor() {
-    void this.subscribe();
-    // Known up front, so the context menu can grey out Convert before
-    // the settings tab has ever been opened.
-    void this.tauri
-      .invoke<boolean>('convert_available')
-      .then((ok) => this.available.set(ok))
-      .catch(() => null);
-  }
-
-  ngOnDestroy(): void {
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
   }
 
   private async subscribe(): Promise<void> {
@@ -202,7 +210,25 @@ export class ConvertService implements OnDestroy {
     );
   }
 
-  /** Load ffmpeg availability and the stored prefs together. */
+  async #saveAfter(previous: Promise<unknown>, prefs: ConvertPrefs): Promise<ConvertPrefs> {
+    try {
+      await previous;
+    } catch {
+      // Already reported to whoever asked for that save.
+    }
+    const stored = await this.tauri.invoke<ConvertPrefs>('set_convert_prefs', { prefs });
+    this.prefs.set(stored);
+    return stored;
+  }
+
+  ngOnDestroy(): void {
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
+  }
+
+  /**
+  Load ffmpeg availability and the stored prefs together.
+  */
   async refresh(): Promise<void> {
     const [available, prefs] = await Promise.all([
       this.tauri.invoke<boolean>('convert_available'),
@@ -213,28 +239,22 @@ export class ConvertService implements OnDestroy {
   }
 
   /**
-   * Persist prefs and resolve to what the backend stored (every knob
-   * clamped). Saves are serialised: two quick edits otherwise race, and
-   * whichever reply landed last would win the screen while the DB held
-   * the other.
-   */
+  Persist prefs and resolve to what the backend stored (every knob
+  clamped). Saves are serialised: two quick edits otherwise race, and
+  whichever reply landed last would win the screen while the DB held
+  the other.
+  */
   savePrefs(prefs: ConvertPrefs): Promise<ConvertPrefs> {
-    const next = this.#saveChain
-      .catch(() => null)
-      .then(async () => {
-        const stored = await this.tauri.invoke<ConvertPrefs>('set_convert_prefs', { prefs });
-        this.prefs.set(stored);
-        return stored;
-      });
+    const next = this.#saveAfter(this.#saveChain, prefs);
     this.#saveChain = next;
     return next;
   }
 
   /**
-   * Queue a batch using the saved prefs. Resolves once it is queued;
-   * every state change comes from the worker's events, starting with
-   * `fs:convert-started`, so a rejected queue changes nothing here.
-   */
+  Queue a batch using the saved prefs. Resolves once it is queued;
+  every state change comes from the worker's events, starting with
+  `fs:convert-started`, so a rejected queue changes nothing here.
+  */
   async convert(trackIds: number[], format: ConvertFormat): Promise<void> {
     await this.tauri.invoke<void>('convert_tracks', {
       args: { track_ids: trackIds, format },
@@ -242,10 +262,10 @@ export class ConvertService implements OnDestroy {
   }
 
   /**
-   * Stop the batch in flight. The worker emits its own complete event
-   * with `cancelled: true`, so the running state clears from there
-   * rather than being guessed at here.
-   */
+  Stop the batch in flight. The worker emits its own complete event
+  with `cancelled: true`, so the running state clears from there
+  rather than being guessed at here.
+  */
   async cancel(): Promise<void> {
     await this.tauri.invoke<void>('cancel_convert');
   }

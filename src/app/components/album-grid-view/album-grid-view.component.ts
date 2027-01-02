@@ -14,39 +14,31 @@ import { formatMmSs } from '../../utils/time';
   templateUrl: './album-grid-view.component.html',
 })
 export class AlbumGridViewComponent implements OnInit {
-  protected readonly library = inject(LibraryService);
+  /**
+  Concurrent backend lookups; each one reads a few files' tags.
+  */
+  private static readonly ARTWORK_CONCURRENCY = 4;
+
   private readonly playback = inject(PlaybackService);
   private readonly ctx = inject(ContextMenuService);
   private readonly ui = inject(UiService);
 
-  /** Currently-expanded album. Clicking a card flips its inline track list. */
-  protected readonly expanded = signal<{ albumArtist: string; album: string } | null>(null);
-  protected readonly expandedTracks = signal<TrackRow[]>([]);
-
   /**
-   * Albums whose artwork lookup has been attempted this session, keyed
-   * by `trackByAlbum`. Misses are remembered too, so scrolling back
-   * over an art-less album doesn't re-probe its files.
-   */
+  Albums whose artwork lookup has been attempted this session, keyed
+  by `trackByAlbum`. Misses are remembered too, so scrolling back
+  over an art-less album doesn't re-probe its files.
+  */
   private readonly artworkAttempted = new Set<string>();
   private artworkInFlight = 0;
   private readonly artworkQueue: AlbumSummary[] = [];
-  /** Concurrent backend lookups; each one reads a few files' tags. */
-  private static readonly ARTWORK_CONCURRENCY = 4;
 
-  ngOnInit(): void {
-    void this.ui.guard(this.library.refreshAlbums());
-  }
+  protected readonly library = inject(LibraryService);
 
-  /** A card scrolled into view: queue an artwork lookup if it needs one. */
-  protected onCardVisible(a: AlbumSummary): void {
-    if (a.artworkPath !== null) return;
-    const key = this.trackByAlbum(0, a);
-    if (this.artworkAttempted.has(key)) return;
-    this.artworkAttempted.add(key);
-    this.artworkQueue.push(a);
-    this.pumpArtworkQueue();
-  }
+  /**
+  Currently-expanded album. Clicking a card flips its inline track list.
+  */
+  protected readonly expanded = signal<{ albumArtist: string; album: string } | null>(null);
+  protected readonly expandedTracks = signal<TrackRow[]>([]);
 
   private pumpArtworkQueue(): void {
     while (
@@ -71,6 +63,22 @@ export class AlbumGridViewComponent implements OnInit {
           this.pumpArtworkQueue();
         });
     }
+  }
+
+  ngOnInit(): void {
+    void this.ui.guard(this.library.refreshAlbums());
+  }
+
+  /**
+  A card scrolled into view: queue an artwork lookup if it needs one.
+  */
+  protected onCardVisible(a: AlbumSummary): void {
+    if (a.artworkPath !== null) return;
+    const key = this.trackByAlbum(0, a);
+    if (this.artworkAttempted.has(key)) return;
+    this.artworkAttempted.add(key);
+    this.artworkQueue.push(a);
+    this.pumpArtworkQueue();
   }
 
   protected trackByAlbum(_index: number, a: AlbumSummary): string {
@@ -110,18 +118,19 @@ export class AlbumGridViewComponent implements OnInit {
     return formatMmSs(ms);
   }
 
-  /** Convert a Tauri-side file path into an asset URL the webview can load. */
+  /**
+  Convert a Tauri-side file path into an asset URL the webview can load.
+  */
   protected coverUrl(artworkPath: string | null): string | null {
-    if (!artworkPath) return null;
-    return convertFileSrc(artworkPath);
+    return artworkPath ? convertFileSrc(artworkPath) : null;
   }
 
   /**
-   * Right-click an album card → load its tracks (if not already loaded)
-   * and offer enqueue / play-next / play actions over the whole album.
-   * Falls back to a single-track menu if a row is right-clicked inside
-   * the expanded list.
-   */
+  Right-click an album card → load its tracks (if not already loaded)
+  and offer enqueue / play-next / play actions over the whole album.
+  Falls back to a single-track menu if a row is right-clicked inside
+  the expanded list.
+  */
   protected async onAlbumContextMenu(a: AlbumSummary, event: MouseEvent): Promise<void> {
     const tracks =
       this.isExpanded(a) && this.expandedTracks().length > 0
@@ -145,7 +154,7 @@ export class AlbumGridViewComponent implements OnInit {
       {
         label: `Play album next`,
         action: () => {
-          for (const t of [...tracks].reverse()) this.playback.playNext(t);
+          for (const t of tracks.toReversed()) this.playback.playNext(t);
         },
       },
     ]);

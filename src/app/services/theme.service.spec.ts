@@ -35,16 +35,18 @@ describe('ThemeService', () => {
 
   it('tracks OS prefers-color-scheme live when mode is system', () => {
     let handler: ((event: MediaQueryListEvent) => void) | undefined;
-    const originalMatchMedia = globalThis.matchMedia;
-    globalThis.matchMedia = ((query: string) =>
-      ({
-        matches: false,
-        media: query,
-        addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
-          handler = listener;
-        },
-        removeEventListener: () => {},
-      }) as unknown as MediaQueryList) as typeof globalThis.matchMedia;
+    vi.stubGlobal(
+      'matchMedia',
+      ((query: string) =>
+        ({
+          matches: false,
+          media: query,
+          addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+            handler = listener;
+          },
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList) as typeof globalThis.matchMedia,
+    );
 
     try {
       const theme = make();
@@ -57,7 +59,7 @@ describe('ThemeService', () => {
       handler?.({ matches: false } as MediaQueryListEvent);
       expect(theme.resolved()).toBe('light');
     } finally {
-      globalThis.matchMedia = originalMatchMedia;
+      vi.unstubAllGlobals();
     }
   });
 

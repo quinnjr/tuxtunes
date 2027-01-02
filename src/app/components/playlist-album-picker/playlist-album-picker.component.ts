@@ -16,47 +16,62 @@ import { PlaylistAlbumSort, UiService } from '../../services/ui.service';
 import { formatTotalDuration } from '../../utils/format';
 import { formatMmSs } from '../../utils/time';
 
-/** One album's slice of the open playlist. */
+/**
+One album's slice of the open playlist.
+*/
 export interface PlaylistAlbum {
-  /** Stable identity: album artist + album, exactly as tagged. */
+  /**
+  Stable identity: album artist + album, exactly as tagged.
+  */
   key: string;
   album: string;
   artist: string;
   year: number | null;
   artworkPath: string | null;
-  /** Any track of the album, for artwork resolution. */
+  /**
+  Any track of the album, for artwork resolution.
+  */
   sampleTrackId: number;
-  /** In disc/track order; playlist order breaks ties. */
+  /**
+  In disc/track order; playlist order breaks ties.
+  */
   tracks: TrackRow[];
   totalDurationMs: number;
-  /** The album's own rating (0–100) as its tracks carry it; 0 = unrated. */
+  /**
+  The album's own rating (0–100) as its tracks carry it; 0 = unrated.
+  */
   rating: number;
-  /** Most recent `dateAdded` among the tracks, if any is known. */
+  /**
+  Most recent `dateAdded` among the tracks, if any is known.
+  */
   dateAdded: number | null;
 }
 
 export const UNKNOWN_ALBUM = 'Unknown Album';
 export const UNKNOWN_ARTIST = 'Unknown Artist';
 
-/** Blank tags count as missing, matching the backend's `NULLIF(x, '')`. */
+/**
+Blank tags count as missing, matching the backend's `NULLIF(x, '')`.
+*/
 function tagged(value: string | null): string | null {
   const t = value?.trim() ?? '';
   return t === '' ? null : t;
 }
 
 /**
- * Group the playlist's rows into albums. Albums appear in the order
- * the playlist first reaches them; inside an album the tracks run
- * 1..N by disc and track number, with the playlist's own order as the
- * tie-break for untagged rows. Untagged rows collect under
- * "Unknown Album" per artist so nothing disappears.
- *
- * Identity is the raw (album artist | artist, album) pair, the same
- * comparison `isAlbumMate` uses when artwork is patched across rows,
- * so a resolved cover lands on exactly the rows in the card.
- */
+Group the playlist's rows into albums. Albums appear in the order
+the playlist first reaches them; inside an album the tracks run
+1..N by disc and track number, with the playlist's own order as the
+tie-break for untagged rows. Untagged rows collect under
+"Unknown Album" per artist so nothing disappears.
+
+Identity is the raw (album artist | artist, album) pair, the same
+comparison `isAlbumMate` uses when artwork is patched across rows,
+so a resolved cover lands on exactly the rows in the card.
+*/
 export function groupByAlbum(rows: readonly TrackRow[]): PlaylistAlbum[] {
   const groups = new Map<string, PlaylistAlbum>();
+  const albums: PlaylistAlbum[] = [];
   for (const t of rows) {
     const artist = tagged(t.albumArtist) ?? tagged(t.artist) ?? UNKNOWN_ARTIST;
     const album = tagged(t.album) ?? UNKNOWN_ALBUM;
@@ -76,6 +91,7 @@ export function groupByAlbum(rows: readonly TrackRow[]): PlaylistAlbum[] {
         dateAdded: null,
       };
       groups.set(key, g);
+      albums.push(g);
     }
     g.tracks.push(t);
     g.totalDurationMs += t.durationMs;
@@ -88,21 +104,21 @@ export function groupByAlbum(rows: readonly TrackRow[]): PlaylistAlbum[] {
     // non-zero one in case a stray row lacks it.
     if (g.rating === 0 && t.albumRating > 0) g.rating = t.albumRating;
   }
-  for (const g of groups.values()) g.tracks = sortByDiscAndTrack(g.tracks);
-  return [...groups.values()];
+  for (const g of albums) g.tracks = sortByDiscAndTrack(g.tracks);
+  return albums;
 }
 
 /**
- * Order the cards. Ties keep playlist order (the input order), so a
- * sort by year still reads left-to-right the way the playlist does
- * within a year. Albums lacking the value (no year, unrated, unknown
- * date) go last whichever direction is chosen.
- */
+Order the cards. Ties keep playlist order (the input order), so a
+sort by year still reads left-to-right the way the playlist does
+within a year. Albums lacking the value (no year, unrated, unknown
+date) go last whichever direction is chosen.
+*/
 export function sortAlbums(
   albums: readonly PlaylistAlbum[],
   sort: PlaylistAlbumSort,
 ): PlaylistAlbum[] {
-  if (sort.key === 'playlist') return sort.descending ? [...albums].reverse() : [...albums];
+  if (sort.key === 'playlist') return sort.descending ? albums.toReversed() : [...albums];
   const dir = sort.descending ? -1 : 1;
   const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
   const key = (a: PlaylistAlbum): string | number | null => {
@@ -129,7 +145,7 @@ export function sortAlbums(
   };
   return albums
     .map((a, i) => ({ a, i, k: key(a) }))
-    .sort((x, y) => {
+    .toSorted((x, y) => {
       if (x.k === null || y.k === null) {
         if (x.k === y.k) return x.i - y.i;
         return x.k === null ? 1 : -1;
@@ -143,7 +159,9 @@ export function sortAlbums(
     .map((x) => x.a);
 }
 
-/** "★ 4.5" for a 0–100 rating; empty for unrated. */
+/**
+"★ 4.5" for a 0–100 rating; empty for unrated.
+*/
 export function formatRating(rating: number): string {
   if (rating <= 0) return '';
   const stars = Math.round(rating / 2) / 10;
@@ -154,7 +172,7 @@ function sortByDiscAndTrack(tracks: TrackRow[]): TrackRow[] {
   const last = Number.MAX_SAFE_INTEGER;
   return tracks
     .map((t, i) => ({ t, i }))
-    .sort(
+    .toSorted(
       (a, b) =>
         (a.t.discNumber ?? last) - (b.t.discNumber ?? last) ||
         (a.t.trackNumber ?? last) - (b.t.trackNumber ?? last) ||
@@ -164,13 +182,13 @@ function sortByDiscAndTrack(tracks: TrackRow[]): TrackRow[] {
 }
 
 /**
- * The per-album presentation of an open playlist: a stable artwork grid
- * beside an inspector showing the selected album's tracks, so a long
- * playlist is browsed by record rather than as one flat list. The grid
- * never reflows on selection — single-click selects (double-click
- * plays) — and the inspector falls back to the first album, so the
- * track list is never an empty well.
- */
+The per-album presentation of an open playlist: a stable artwork grid
+beside an inspector showing the selected album's tracks, so a long
+playlist is browsed by record rather than as one flat list. The grid
+never reflows on selection — single-click selects (double-click
+plays) — and the inspector falls back to the first album, so the
+track list is never an empty well.
+*/
 @Component({
   selector: 'app-playlist-album-picker',
   imports: [InViewDirective],
@@ -178,16 +196,40 @@ function sortByDiscAndTrack(tracks: TrackRow[]): TrackRow[] {
   templateUrl: './playlist-album-picker.component.html',
 })
 export class PlaylistAlbumPickerComponent {
-  protected readonly library = inject(LibraryService);
+  /**
+  Concurrent backend lookups; each one reads a file's tags.
+  */
+  private static readonly ARTWORK_CONCURRENCY = 4;
+
   private readonly playback = inject(PlaybackService);
   private readonly ctx = inject(ContextMenuService);
   private readonly ui = inject(UiService);
   private readonly tauri = inject(TauriService);
 
+  /**
+  Albums whose artwork was probed this session; misses are remembered.
+  */
+  private readonly artworkAttempted = new Set<string>();
+  private artworkInFlight = 0;
+  private readonly artworkQueue: PlaylistAlbum[] = [];
+
+  protected readonly library = inject(LibraryService);
   protected readonly albums = computed(this.#computeAlbums.bind(this));
 
-  /** Explicit selection; null until the first click. */
+  /**
+  Explicit selection; null until the first click.
+  */
   protected readonly selectedKey = signal<string | null>(null);
+
+  /**
+  The album in the inspector. Falls back to the first card so opening
+  a playlist shows tracks immediately; a stale key (after a search or
+  re-sort removes the album) resolves the same way instead of
+  blanking the pane.
+  */
+  protected readonly selectedAlbum = computed<PlaylistAlbum | null>(
+    this.#computeSelectedAlbum.bind(this),
+  );
 
   constructor() {
     // A newly opened playlist starts on its first album: without this,
@@ -200,60 +242,13 @@ export class PlaylistAlbumPickerComponent {
     });
   }
 
-  /**
-   * The album in the inspector. Falls back to the first card so opening
-   * a playlist shows tracks immediately; a stale key (after a search or
-   * re-sort removes the album) resolves the same way instead of
-   * blanking the pane.
-   */
-  protected readonly selectedAlbum = computed<PlaylistAlbum | null>(
-    this.#computeSelectedAlbum.bind(this),
-  );
-
-  /** Albums whose artwork was probed this session; misses are remembered. */
-  private readonly artworkAttempted = new Set<string>();
-  private artworkInFlight = 0;
-  private readonly artworkQueue: PlaylistAlbum[] = [];
-  /** Concurrent backend lookups; each one reads a file's tags. */
-  private static readonly ARTWORK_CONCURRENCY = 4;
-
   #computeAlbums(): PlaylistAlbum[] {
     return sortAlbums(groupByAlbum(this.library.tracks()), this.ui.playlistAlbumSort());
   }
 
   #computeSelectedAlbum(): PlaylistAlbum | null {
     const all = this.albums();
-    if (all.length === 0) return null;
-    return all.find((a) => a.key === this.selectedKey()) ?? all[0];
-  }
-
-  protected rating(a: PlaylistAlbum): string {
-    return formatRating(a.rating);
-  }
-
-  protected trackByAlbum(_index: number, a: PlaylistAlbum): string {
-    return a.key;
-  }
-
-  protected isSelected(a: PlaylistAlbum): boolean {
-    return this.selectedAlbum()?.key === a.key;
-  }
-
-  /** Single-click selects; double-click (in the template) plays. */
-  protected select(a: PlaylistAlbum): void {
-    this.selectedKey.set(a.key);
-  }
-
-  /**
-   * A card scrolled into view without art: queue a lookup through any
-   * of its tracks. `resolveTrackArtwork` patches every album-mate row
-   * in `library.tracks`, so the group recomputes with the path.
-   */
-  protected onCardVisible(a: PlaylistAlbum): void {
-    if (a.artworkPath !== null || this.artworkAttempted.has(a.key)) return;
-    this.artworkAttempted.add(a.key);
-    this.artworkQueue.push(a);
-    this.pumpArtworkQueue();
+    return all.length === 0 ? null : (all.find((a) => a.key === this.selectedKey()) ?? all[0]);
   }
 
   private pumpArtworkQueue(): void {
@@ -279,16 +274,73 @@ export class PlaylistAlbumPickerComponent {
     }
   }
 
-  protected coverUrl(artworkPath: string | null): string | null {
-    if (!artworkPath) return null;
-    return convertFileSrc(artworkPath);
+  /**
+  Re-read the card so an action opened before a refresh never queues
+  removed rows. A miss (the album regrouped away entirely, e.g. a
+  search narrowing the list while its menu stood open) resolves to
+  null and the caller no-ops — queuing the stale snapshot would put
+  rows the user just removed back into the queue.
+  */
+  #freshAlbum(a: PlaylistAlbum): PlaylistAlbum | null {
+    return this.albums().find((x) => x.key === a.key) ?? null;
   }
 
   /**
-   * The row the player is on, styled like the all-songs list. A synced
-   * playlist may list a track twice; only the first copy is marked so
-   * a single row is ever "current".
-   */
+  Only the user's own, unsynced playlists can be edited in place.
+  */
+  private removeFromPlaylistItems(t: TrackRow): ContextMenuItem[] {
+    const active = this.library.activePlaylist();
+    if (active?.kind !== 'regular' || active.synced) return [];
+    return [
+      {
+        label: 'Remove from Playlist',
+        action: async () => {
+          await this.ui.guard(this.library.removeTracksFromPlaylist(active.id, [t.id]));
+        },
+      },
+    ];
+  }
+
+  protected rating(a: PlaylistAlbum): string {
+    return formatRating(a.rating);
+  }
+
+  protected trackByAlbum(_index: number, a: PlaylistAlbum): string {
+    return a.key;
+  }
+
+  protected isSelected(a: PlaylistAlbum): boolean {
+    return this.selectedAlbum()?.key === a.key;
+  }
+
+  /**
+  Single-click selects; double-click (in the template) plays.
+  */
+  protected select(a: PlaylistAlbum): void {
+    this.selectedKey.set(a.key);
+  }
+
+  /**
+  A card scrolled into view without art: queue a lookup through any
+  of its tracks. `resolveTrackArtwork` patches every album-mate row
+  in `library.tracks`, so the group recomputes with the path.
+  */
+  protected onCardVisible(a: PlaylistAlbum): void {
+    if (a.artworkPath !== null || this.artworkAttempted.has(a.key)) return;
+    this.artworkAttempted.add(a.key);
+    this.artworkQueue.push(a);
+    this.pumpArtworkQueue();
+  }
+
+  protected coverUrl(artworkPath: string | null): string | null {
+    return artworkPath ? convertFileSrc(artworkPath) : null;
+  }
+
+  /**
+  The row the player is on, styled like the all-songs list. A synced
+  playlist may list a track twice; only the first copy is marked so
+  a single row is ever "current".
+  */
   protected isCurrent(a: PlaylistAlbum, index: number): boolean {
     const id = this.playback.currentTrackId();
     return id !== null && a.tracks.findIndex((x) => x.id === id) === index;
@@ -303,14 +355,14 @@ export class PlaylistAlbumPickerComponent {
   }
 
   /**
-   * Play a row and line up the rest of the card after it, so playback
-   * continues 1..N through the album the way the card shows it rather
-   * than falling through to stored playlist order. The tail goes ahead
-   * of anything already queued, and any of the card's own tracks still
-   * queued from an earlier start are dropped first, so re-picking a row
-   * never plays part of the album twice. Nothing is queued if the row
-   * failed to start.
-   */
+  Play a row and line up the rest of the card after it, so playback
+  continues 1..N through the album the way the card shows it rather
+  than falling through to stored playlist order. The tail goes ahead
+  of anything already queued, and any of the card's own tracks still
+  queued from an earlier start are dropped first, so re-picking a row
+  never plays part of the album twice. Nothing is queued if the row
+  failed to start.
+  */
   protected async playFrom(a: PlaylistAlbum, t: TrackRow): Promise<void> {
     // The menu closure may hold a snapshot; the card can have been
     // regrouped since it opened. A miss (the album regrouped away
@@ -331,17 +383,6 @@ export class PlaylistAlbumPickerComponent {
   protected async playAlbum(a: PlaylistAlbum): Promise<void> {
     if (a.tracks.length === 0) return;
     await this.playFrom(a, a.tracks[0]);
-  }
-
-  /**
-   * Re-read the card so an action opened before a refresh never queues
-   * removed rows. A miss (the album regrouped away entirely, e.g. a
-   * search narrowing the list while its menu stood open) resolves to
-   * null and the caller no-ops — queuing the stale snapshot would put
-   * rows the user just removed back into the queue.
-   */
-  #freshAlbum(a: PlaylistAlbum): PlaylistAlbum | null {
-    return this.albums().find((x) => x.key === a.key) ?? null;
   }
 
   protected queueAlbum(a: PlaylistAlbum): void {
@@ -380,19 +421,5 @@ export class PlaylistAlbumPickerComponent {
         },
       },
     ]);
-  }
-
-  /** Only the user's own, unsynced playlists can be edited in place. */
-  private removeFromPlaylistItems(t: TrackRow): ContextMenuItem[] {
-    const active = this.library.activePlaylist();
-    if (active?.kind !== 'regular' || active.synced) return [];
-    return [
-      {
-        label: 'Remove from Playlist',
-        action: async () => {
-          await this.ui.guard(this.library.removeTracksFromPlaylist(active.id, [t.id]));
-        },
-      },
-    ];
   }
 }

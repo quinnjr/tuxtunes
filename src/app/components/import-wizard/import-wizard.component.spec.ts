@@ -20,7 +20,7 @@ interface WizardInternals {
   pathRows: { (): { from: string; to: string }[] };
   autoCopy: { (): boolean };
   rules: { (): ConflictRules };
-  open: { (): boolean; set(v: boolean): void };
+  open: { (): boolean; set(isOpen: boolean): void };
   hide(): void;
   pickFile(): Promise<void>;
   addPathRow(): void;

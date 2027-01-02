@@ -133,8 +133,11 @@ describe('AlbumGridViewComponent', () => {
   it('artwork lookups are capped at 4 in flight and drain in order', async () => {
     const pending: ((v: unknown) => void)[] = [];
     const { cmp, stub } = setup(async (cmd) => {
-      if (cmd === 'resolve_album_artwork') return new Promise((r) => pending.push(r));
-      return [];
+      return cmd === 'resolve_album_artwork'
+        ? new Promise((r) => {
+            pending.push(r);
+          })
+        : [];
     });
     for (let i = 0; i < 6; i += 1) cmp.onCardVisible(ALBUM({ album: `A${i}`, artworkPath: null }));
     await flush();
@@ -151,10 +154,10 @@ describe('AlbumGridViewComponent', () => {
   });
 
   it('a failed lookup is not cached as a permanent miss — the next scroll-into-view retries it', async () => {
-    let fail = true;
+    let shouldFail = true;
     const { cmp, stub } = setup(async (cmd) => {
       if (cmd === 'resolve_album_artwork') {
-        if (fail) throw new Error('transient');
+        if (shouldFail) throw new Error('transient');
         return null;
       }
       return [];
@@ -164,7 +167,7 @@ describe('AlbumGridViewComponent', () => {
     await flush();
     expect(stub.invoke.mock.calls.filter((c) => c[0] === 'resolve_album_artwork')).toHaveLength(1);
 
-    fail = false;
+    shouldFail = false;
     cmp.onCardVisible(a);
     await flush();
     expect(stub.invoke.mock.calls.filter((c) => c[0] === 'resolve_album_artwork')).toHaveLength(2);
@@ -194,15 +197,15 @@ describe('AlbumGridViewComponent', () => {
 
   it('play() forwards to PlaybackService', async () => {
     const { cmp, playback } = setup();
-    const spy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     await cmp.play(TRACK(1));
-    expect(spy).toHaveBeenCalledWith(1);
+    expect(didPlay).toHaveBeenCalledWith(1);
   });
 
   it('onAlbumContextMenu loads tracks lazily then offers play/queue/next actions', async () => {
     const { cmp, ctx, library, playback } = setup();
     vi.spyOn(library, 'tracksForAlbum').mockResolvedValue([TRACK(1), TRACK(2)]);
-    const playSpy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     const enqueueSpy = vi.spyOn(playback, 'enqueue');
     const playNextSpy = vi.spyOn(playback, 'playNext');
     const showSpy = vi.spyOn(ctx, 'show');
@@ -214,7 +217,7 @@ describe('AlbumGridViewComponent', () => {
     expect(items[0].label).toContain('Play album');
 
     await items[0].action?.();
-    expect(playSpy).toHaveBeenCalledWith(1);
+    expect(didPlay).toHaveBeenCalledWith(1);
     expect(enqueueSpy).toHaveBeenCalledWith(expect.objectContaining({ id: 2 }));
 
     enqueueSpy.mockClear();
@@ -249,20 +252,20 @@ describe('AlbumGridViewComponent', () => {
     const { cmp, ctx, library, playback } = setup();
     vi.spyOn(library, 'tracksForAlbum').mockResolvedValue([]);
     const showSpy = vi.spyOn(ctx, 'show');
-    const playSpy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     await cmp.onAlbumContextMenu(ALBUM(), {
       preventDefault: vi.fn(),
       stopPropagation: vi.fn(),
     } as unknown as MouseEvent);
     const items = (showSpy.mock.calls[0][1] ?? []) as ContextMenuItem[];
     await items[0].action?.();
-    expect(playSpy).not.toHaveBeenCalled();
+    expect(didPlay).not.toHaveBeenCalled();
   });
 
   it('onTrackContextMenu offers Play / Add / Play-next', () => {
     const { cmp, ctx, playback } = setup();
     const showSpy = vi.spyOn(ctx, 'show');
-    const playSpy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     const enqueueSpy = vi.spyOn(playback, 'enqueue');
     const playNextSpy = vi.spyOn(playback, 'playNext');
     cmp.onTrackContextMenu(TRACK(5), {
@@ -273,7 +276,7 @@ describe('AlbumGridViewComponent', () => {
     items[0].action?.();
     items[1].action?.();
     items[2].action?.();
-    expect(playSpy).toHaveBeenCalledWith(5);
+    expect(didPlay).toHaveBeenCalledWith(5);
     expect(enqueueSpy).toHaveBeenCalled();
     expect(playNextSpy).toHaveBeenCalled();
   });

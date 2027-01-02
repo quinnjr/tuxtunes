@@ -36,9 +36,13 @@ import { SettingsReleasesComponent } from '../settings-releases/settings-release
   templateUrl: './settings-route.component.html',
 })
 export class SettingsRouteComponent implements OnDestroy {
-  protected readonly sync = inject(SyncService);
   private readonly library = inject(LibraryService);
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
+  private destroyed = false;
+  private verifyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  protected readonly sync = inject(SyncService);
   protected readonly ui = inject(UiService);
 
   protected readonly tab = signal<SettingsTab>('playback');
@@ -53,14 +57,14 @@ export class SettingsRouteComponent implements OnDestroy {
     { id: 'about', label: 'About' },
   ] as const;
 
-  /** Inline status for the verify-library long-running task. */
+  /**
+  Inline status for the verify-library long-running task.
+  */
   protected readonly verifyState = signal<'idle' | 'running' | 'done' | 'error'>('idle');
-  /** Set alongside a 'error' verifyState; the message shown near the verify button. */
+  /**
+  Set alongside a 'error' verifyState; the message shown near the verify button.
+  */
   protected readonly verifyError = signal<string | null>(null);
-
-  private readonly unlisteners: UnlistenFn[] = [];
-  private destroyed = false;
-  private verifyTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     // The sheet lives for the whole app session (it is hidden, not
@@ -84,16 +88,6 @@ export class SettingsRouteComponent implements OnDestroy {
     });
   }
 
-  ngOnDestroy(): void {
-    this.destroyed = true;
-    if (this.verifyTimer !== null) {
-      clearTimeout(this.verifyTimer);
-      this.verifyTimer = null;
-    }
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
-  }
-
   private async subscribeVerifyEvents(): Promise<void> {
     // The verify command spawns a background task; if that task fails
     // it reports back via this event since the command boundary itself
@@ -109,11 +103,23 @@ export class SettingsRouteComponent implements OnDestroy {
     this.unlisteners.push(off);
   }
 
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    if (this.verifyTimer !== null) {
+      clearTimeout(this.verifyTimer);
+      this.verifyTimer = null;
+    }
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
+  }
+
   protected setTab(t: SettingsTab): void {
     this.tab.set(t);
   }
 
-  /** Close the sheet; also the Escape target. */
+  /**
+  Close the sheet; also the Escape target.
+  */
   protected close(): void {
     this.ui.settingsOpen.set(false);
   }
@@ -137,10 +143,10 @@ export class SettingsRouteComponent implements OnDestroy {
   }
 
   /**
-   * Kick off the verify walk and refresh stats once it's done. The
-   * backend command returns immediately (it spawns a background task);
-   * we listen for completion via library stats settling.
-   */
+  Kick off the verify walk and refresh stats once it's done. The
+  backend command returns immediately (it spawns a background task);
+  we listen for completion via library stats settling.
+  */
   protected async verify(): Promise<void> {
     this.verifyState.set('running');
     this.verifyError.set(null);

@@ -163,8 +163,8 @@ describe('MainContentComponent', () => {
       openPlaylist(library);
       fixture.detectChanges();
       expect(el.querySelector('[data-testid="library-modes"]')).toBeNull();
-      const labels = [...el.querySelectorAll('[data-testid="playlist-modes"] button')].map((b) =>
-        b.textContent?.trim(),
+      const labels = [...el.querySelectorAll(':scope [data-testid="playlist-modes"] button')].map(
+        (b) => b.textContent?.trim(),
       );
       expect(labels).toEqual(['albums', 'songs']);
     });

@@ -27,30 +27,12 @@ interface PathRow {
   templateUrl: './import-wizard.component.html',
 })
 export class ImportWizardComponent {
-  protected readonly sync = inject(SyncService);
   private readonly ui = inject(UiService);
-  protected readonly open = inject(UiService).importWizardOpen;
-
   private readonly logBox = viewChild<ElementRef<HTMLElement>>('logBox');
   private readonly pinned = signal(true);
 
-  constructor() {
-    // Autoscroll to the newest line while the user is pinned to the bottom.
-    effect(() => {
-      this.sync.logLines(); // track new lines
-      if (!this.pinned()) return;
-      const el = this.logBox()?.nativeElement;
-      if (el) requestAnimationFrame(() => (el.scrollTop = el.scrollHeight));
-    });
-  }
-
-  protected onLogScroll(): void {
-    const el = this.logBox()?.nativeElement;
-    if (!el) return;
-    // Re-pin when the user scrolls back to within ~24px of the bottom.
-    this.pinned.set(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
-  }
-
+  protected readonly sync = inject(SyncService);
+  protected readonly open = inject(UiService).importWizardOpen;
   protected readonly step = signal<WizardStep>('pick');
   protected readonly filePath = signal('');
   protected readonly name = signal('iTunes Library');
@@ -84,6 +66,23 @@ export class ImportWizardComponent {
     'loved',
   ];
 
+  constructor() {
+    // Autoscroll to the newest line while the user is pinned to the bottom.
+    effect(() => {
+      this.sync.logLines(); // track new lines
+      if (!this.pinned()) return;
+      const el = this.logBox()?.nativeElement;
+      if (el) requestAnimationFrame(() => (el.scrollTop = el.scrollHeight));
+    });
+  }
+
+  protected onLogScroll(): void {
+    const el = this.logBox()?.nativeElement;
+    if (!el) return;
+    // Re-pin when the user scrolls back to within ~24px of the bottom.
+    this.pinned.set(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
+  }
+
   hide(): void {
     this.open.set(false);
     this.step.set('pick');
@@ -116,7 +115,9 @@ export class ImportWizardComponent {
     this.step.set('conflict');
   }
 
-  /** Create the source; on failure stay on this step with the error shown. */
+  /**
+  Create the source; on failure stay on this step with the error shown.
+  */
   protected async submitConflict(): Promise<void> {
     const mappings: PathMapping[] = this.pathRows().filter((r) => r.from && r.to);
     const id = await this.ui.guard(

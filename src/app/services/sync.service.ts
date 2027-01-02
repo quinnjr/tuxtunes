@@ -27,6 +27,7 @@ interface AddSyncSourceArgs {
 @Injectable({ providedIn: 'root' })
 export class SyncService implements OnDestroy {
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
 
   readonly sources = signal<SyncSource[]>([]);
   readonly progress = signal<SyncProgress | null>(null);
@@ -36,29 +37,22 @@ export class SyncService implements OnDestroy {
   readonly logLines = signal<string[]>([]);
 
   /**
-   * Coarse run state derived from the event signals. `runNow()` resets
-   * all four signals before invoking, so a present `progress` with
-   * neither `lastComplete` nor `lastError` set unambiguously means the
-   * current run is still in flight (`running`); a present `lastError`
-   * means it ended in failure (`error`); otherwise `idle`.
-   */
+  Coarse run state derived from the event signals. `runNow()` resets
+  all four signals before invoking, so a present `progress` with
+  neither `lastComplete` nor `lastError` set unambiguously means the
+  current run is still in flight (`running`); a present `lastError`
+  means it ended in failure (`error`); otherwise `idle`.
+  */
   readonly runState = computed<'idle' | 'running' | 'error'>(this.#computeRunState.bind(this));
-
-  #computeRunState(): 'idle' | 'running' | 'error' {
-    if (this.progress() && !this.lastComplete() && !this.lastError()) return 'running';
-    if (this.lastError()) return 'error';
-    return 'idle';
-  }
-
-  private readonly unlisteners: UnlistenFn[] = [];
 
   constructor() {
     void this.subscribe();
   }
 
-  ngOnDestroy(): void {
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
+  #computeRunState(): 'idle' | 'running' | 'error' {
+    if (this.progress() && !this.lastComplete() && !this.lastError()) return 'running';
+    if (this.lastError()) return 'error';
+    return 'idle';
   }
 
   private async subscribe(): Promise<void> {
@@ -118,6 +112,11 @@ export class SyncService implements OnDestroy {
         this.logLines.update((cur) => [...cur, raw.line].slice(-1000)),
       ),
     );
+  }
+
+  ngOnDestroy(): void {
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
   }
 
   async refreshSources(): Promise<void> {

@@ -21,26 +21,28 @@ export interface TauriStub {
   emit(event: string, payload: unknown): void;
 }
 
+const LIST_COMMANDS = new Set([
+  'list_tracks',
+  'list_albums',
+  'list_artists',
+  'tracks_for_album',
+  'list_playlists',
+  'open_playlist',
+  'list_sync_sources',
+  'list_audio_devices',
+  'get_distinct',
+  'list_devices',
+  'refresh_devices',
+]);
+
 /**
- * Default invoke handler returning empty arrays for list-like commands
- * and undefined for everything else. Component ngOnInit hooks call
- * refreshTracks / refreshAlbums / etc. on mount, and those services
- * call `.map()` on the result; bare `undefined` would crash.
- */
+Default invoke handler returning empty arrays for list-like commands
+and undefined for everything else. Component ngOnInit hooks call
+refreshTracks / refreshAlbums / etc. on mount, and those services
+call `.map()` on the result; bare `undefined` would crash.
+*/
 export const defaultInvoke = async (cmd: string): Promise<unknown> => {
-  if (
-    cmd === 'list_tracks' ||
-    cmd === 'list_albums' ||
-    cmd === 'list_artists' ||
-    cmd === 'tracks_for_album' ||
-    cmd === 'list_playlists' ||
-    cmd === 'open_playlist' ||
-    cmd === 'list_sync_sources' ||
-    cmd === 'list_audio_devices' ||
-    cmd === 'get_distinct' ||
-    cmd === 'list_devices' ||
-    cmd === 'refresh_devices'
-  ) {
+  if (LIST_COMMANDS.has(cmd)) {
     return [];
   }
   if (cmd === 'resolve_album_artwork' || cmd === 'resolve_track_artwork') {
@@ -80,14 +82,14 @@ export interface TauriBridge {
 }
 
 /**
- * Install the webview bridge `@tauri-apps/api` reads at call time.
- *
- * Specs that render a component importing `convertFileSrc` directly used
- * `vi.mock('@tauri-apps/api/core')` for this, but module mocks share a
- * registry and can leak into `tauri.service.spec`, which deliberately drives
- * the real service and installs its own bridge. Stubbing the bridge keeps
- * those two approaches from racing.
- */
+Install the webview bridge `@tauri-apps/api` reads at call time.
+
+Specs that render a component importing `convertFileSrc` directly used
+`vi.mock('@tauri-apps/api/core')` for this, but module mocks share a
+registry and can leak into `tauri.service.spec`, which deliberately drives
+the real service and installs its own bridge. Stubbing the bridge keeps
+those two approaches from racing.
+*/
 export function installTauriBridge(
   convertFileSrc: (path: string) => string = (path) => `asset://${path}`,
 ): TauriBridge {
@@ -96,7 +98,7 @@ export function installTauriBridge(
     invoke: vi.fn(async () => undefined),
     transformCallback: vi.fn(() => 0),
   };
-  (globalThis as { __TAURI_INTERNALS__?: TauriBridge }).__TAURI_INTERNALS__ = bridge;
+  Object.assign(globalThis, { __TAURI_INTERNALS__: bridge });
   return bridge;
 }
 
@@ -119,12 +121,15 @@ export function tauriStub(
     };
   });
   const emit = (event: string, payload: unknown) => {
-    for (const h of listeners.get(event) ?? []) h(payload);
+    const handlers = listeners.get(event) ?? [];
+    for (const h of handlers) h(payload);
   };
   return { invoke, listen, emit };
 }
 
-/** Provider list to feed TestBed.configureTestingModule for components. */
+/**
+Provider list to feed TestBed.configureTestingModule for components.
+*/
 export function appProviders(stub: TauriStub): Provider[] {
   return [
     { provide: TauriService, useValue: stub },

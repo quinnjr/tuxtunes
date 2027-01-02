@@ -14,12 +14,18 @@ import { isCurrentTrack, trackRowTitle } from '../../utils/track-row';
   templateUrl: './queue-view.component.html',
 })
 export class QueueViewComponent {
-  protected readonly playback = inject(PlaybackService);
   private readonly library = inject(LibraryService);
   private readonly ui = inject(UiService);
 
-  /** Warn glyph for a track whose file is not on disk. */
+  protected readonly playback = inject(PlaybackService);
+
+  /**
+  Warn glyph for a track whose file is not on disk.
+  */
   protected readonly faTriangleExclamation = faTriangleExclamation;
+
+  protected readonly rowBtn =
+    'mac-btn h-6 w-6 text-text-muted opacity-0 transition hover:text-accent-text group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100';
 
   protected formatTime(ms: number): string {
     return formatMmSs(ms);
@@ -54,9 +60,6 @@ export class QueueViewComponent {
     this.playback.clearQueue();
   }
 
-  protected readonly rowBtn =
-    'mac-btn h-6 w-6 text-text-muted opacity-0 transition hover:text-accent-text group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100';
-
   protected rowClass(t: TrackRow): string {
     return (
       'group flex h-[30px] cursor-pointer items-center gap-1 px-4 text-body hover:bg-bg-elevated ' +
@@ -68,15 +71,17 @@ export class QueueViewComponent {
     return isCurrentTrack(this.playback, t);
   }
 
-  /** Tooltip explaining a dimmed row; null for healthy rows. */
+  /**
+  Tooltip explaining a dimmed row; null for healthy rows.
+  */
   protected rowTitle(t: TrackRow): string | null {
     return trackRowTitle(t);
   }
 
   /**
-   * Save the live queue as a regular playlist. Reuses the same
-   * create-add-refresh flow as "New Playlist…" from a track selection.
-   */
+  Save the live queue as a regular playlist. Reuses the same
+  create-add-refresh flow as "New Playlist…" from a track selection.
+  */
   protected saveAsPlaylist(): void {
     if (this.playback.queue().length === 0) return;
     this.ui.namePrompt.set({

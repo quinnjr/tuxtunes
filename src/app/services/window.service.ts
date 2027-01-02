@@ -15,21 +15,25 @@ export interface PixelSize {
 
 export type Platform = 'linux' | 'macos' | 'windows';
 
-/** Trailing debounce for the resize burst a drag or maximize produces. */
+/**
+Trailing debounce for the resize burst a drag or maximize produces.
+*/
 const RESIZE_SETTLE_MS = 150;
 
 /**
- * First guess only. Every webview we ship (WebKitGTK, WKWebView,
- * WebView2) puts the OS in the user agent, but the UA is configurable
- * and subject to reduction, so the `host_os` command overrides it.
- */
+First guess only. Every webview we ship (WebKitGTK, WKWebView,
+WebView2) puts the OS in the user agent, but the UA is configurable
+and subject to reduction, so the `host_os` command overrides it.
+*/
 export function detectPlatform(userAgent: string): Platform {
   if (/Macintosh|Mac OS X/i.test(userAgent)) return 'macos';
   if (/Windows/i.test(userAgent)) return 'windows';
   return 'linux';
 }
 
-/** Normalises `std::env::consts::OS` to the three we style for. */
+/**
+Normalises `std::env::consts::OS` to the three we style for.
+*/
 export function platformFromOs(os: string): Platform {
   if (os === 'macos') return 'macos';
   if (os === 'windows') return 'windows';
@@ -37,56 +41,62 @@ export function platformFromOs(os: string): Platform {
 }
 
 /**
- * A window fills its monitor when it is fullscreen. tao's Linux
- * `is_fullscreen` only reflects our own `set_fullscreen` calls, never a
- * WM-initiated change, so on Linux the size is the ground truth.
- */
-export function coversMonitor(size: PixelSize, monitor: PixelSize | null): boolean {
-  if (!monitor) return false;
-  return size.width >= monitor.width && size.height >= monitor.height;
+A window fills its monitor when it is fullscreen. tao's Linux
+`is_fullscreen` only reflects our own `set_fullscreen` calls, never a
+WM-initiated change, so on Linux the size is the ground truth.
+*/
+export function doesCoverMonitor(size: PixelSize, monitor: PixelSize | null): boolean {
+  return monitor !== null && size.width >= monitor.width && size.height >= monitor.height;
 }
 
 /**
- * The window is frameless (`decorations: false`) on Linux and Windows,
- * so the UI draws its own title bar and caption buttons (minimize,
- * maximize, close, on the right). macOS keeps native decorations in
- * overlay mode: the real traffic lights float over our toolbar. Edge
- * resizing is native everywhere (Tauri's runtime installs an
- * undecorated-resize handler on Linux and Windows).
- *
- * Everything here is inert outside the Tauri webview so `ng serve` in
- * a browser still renders.
- */
+The window is frameless (`decorations: false`) on Linux and Windows,
+so the UI draws its own title bar and caption buttons (minimize,
+maximize, close, on the right). macOS keeps native decorations in
+overlay mode: the real traffic lights float over our toolbar. Edge
+resizing is native everywhere (Tauri's runtime installs an
+undecorated-resize handler on Linux and Windows).
+
+Everything here is inert outside the Tauri webview so `ng serve` in
+a browser still renders.
+*/
 @Injectable({ providedIn: 'root' })
 export class WindowService {
   private readonly tauri = inject(TauriService);
+  private readonly win: Window | null = isTauri() ? getCurrentWindow() : null;
 
-  /** False under plain `ng serve` in a browser; every control hides. */
-  readonly available: boolean = isTauri();
+  /**
+  Monotonic token so a slow, superseded state read cannot overwrite a newer one.
+  */
+  private refreshSeq = 0;
+  private resizeTimer: ReturnType<typeof setTimeout> | null = null;
+  private toggling = false;
+
+  /**
+  False under plain `ng serve` in a browser; every control hides.
+  */
+  readonly available: boolean = this.win !== null;
 
   readonly platform = signal<Platform>(detectPlatform(globalThis.navigator?.userAgent ?? ''));
 
   readonly maximized = signal(false);
   readonly fullscreen = signal(false);
 
-  /** We draw close/minimize/zoom ourselves everywhere but macOS. */
+  /**
+  We draw close/minimize/zoom ourselves everywhere but macOS.
+  */
   readonly customControls = computed(this.#computeCustomControls.bind(this));
 
-  /** macOS overlays its own traffic lights on our toolbar; leave room for them. */
+  /**
+  macOS overlays its own traffic lights on our toolbar; leave room for them.
+  */
   readonly nativeTrafficLights = computed(this.#computeNativeTrafficLights.bind(this));
 
   /**
-   * Linux gives a frameless window no compositor border, so the shell
-   * draws a hairline while the window has a visible edge at all.
-   */
+  Linux gives a frameless window no compositor border, so the shell
+  draws a hairline while the window has a visible edge at all.
+  */
   readonly hairline = computed(this.#computeHairline.bind(this));
-
-  private readonly win: Window | null = this.available ? getCurrentWindow() : null;
-
-  /** Monotonic token so a slow, superseded state read cannot overwrite a newer one. */
-  private refreshSeq = 0;
-  private resizeTimer: ReturnType<typeof setTimeout> | null = null;
-  private toggling = false;
 
   constructor() {
     if (!this.win) return;
@@ -98,45 +108,6 @@ export class WindowService {
       });
     void this.refreshState();
     void this.win.onResized(() => this.scheduleRefresh());
-  }
-
-  async minimize(): Promise<void> {
-    await this.win?.minimize();
-  }
-
-  /**
-   * The WM applies the change asynchronously and reports it back via
-   * a resize event, which is what refreshes the signals; reading back
-   * immediately would only return the pre-toggle state.
-   */
-  async toggleMaximize(): Promise<void> {
-    await this.win?.toggleMaximize();
-  }
-
-  async toggleFullscreen(): Promise<void> {
-    if (!this.win || this.toggling) return;
-    this.toggling = true;
-    try {
-      await this.win.setFullscreen(!this.fullscreen());
-    } finally {
-      this.toggling = false;
-    }
-  }
-
-  async close(): Promise<void> {
-    await this.win?.close();
-  }
-
-  /**
-   * End the app. Goes through the backend rather than closing the
-   * window so playback is stopped and what it owes the database is
-   * written first — the same shutdown the tray's Quit item runs.
-   *
-   * Inert outside the Tauri webview, like every other control here.
-   */
-  async quit(): Promise<void> {
-    if (!this.available) return;
-    await this.tauri.invoke<void>('quit_app');
   }
 
   #computeCustomControls(): boolean {
@@ -175,20 +146,59 @@ export class WindowService {
   }
 
   /**
-   * On Linux `is_fullscreen` is a cache of our own calls: it misses a
-   * WM-initiated enter and stays true after a WM-initiated exit. So it
-   * counts only while the window really fills the monitor, and a
-   * monitor-filling window that is not maximized is fullscreen even if
-   * the cache never heard about it.
-   */
+  On Linux `is_fullscreen` is a cache of our own calls: it misses a
+  WM-initiated enter and stays true after a WM-initiated exit. So it
+  counts only while the window really fills the monitor, and a
+  monitor-filling window that is not maximized is fullscreen even if
+  the cache never heard about it.
+  */
   private resolveFullscreen(
-    reported: boolean,
-    maximized: boolean,
+    isReported: boolean,
+    isMaximized: boolean,
     size: PixelSize,
     monitor: Monitor | null,
   ): boolean {
-    if (this.platform() !== 'linux') return reported;
-    const covers = coversMonitor(size, monitor?.size ?? null);
-    return covers && (reported || !maximized);
+    if (this.platform() !== 'linux') return isReported;
+    const doesCover = doesCoverMonitor(size, monitor?.size ?? null);
+    return doesCover && (isReported || !isMaximized);
+  }
+
+  async minimize(): Promise<void> {
+    await this.win?.minimize();
+  }
+
+  /**
+  The WM applies the change asynchronously and reports it back via
+  a resize event, which is what refreshes the signals; reading back
+  immediately would only return the pre-toggle state.
+  */
+  async toggleMaximize(): Promise<void> {
+    await this.win?.toggleMaximize();
+  }
+
+  async toggleFullscreen(): Promise<void> {
+    if (!this.win || this.toggling) return;
+    this.toggling = true;
+    try {
+      await this.win.setFullscreen(!this.fullscreen());
+    } finally {
+      this.toggling = false;
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.win?.close();
+  }
+
+  /**
+  End the app. Goes through the backend rather than closing the
+  window so playback is stopped and what it owes the database is
+  written first — the same shutdown the tray's Quit item runs.
+  
+  Inert outside the Tauri webview, like every other control here.
+  */
+  async quit(): Promise<void> {
+    if (!this.available) return;
+    await this.tauri.invoke<void>('quit_app');
   }
 }

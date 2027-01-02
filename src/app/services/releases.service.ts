@@ -2,19 +2,25 @@ import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { type UnlistenFn } from '@tauri-apps/api/event';
 import { TauriService } from './tauri.service';
 
-/** One card in the New Releases grid. Mirrors `commands::releases::ReleaseCard`. */
+/**
+One card in the New Releases grid. Mirrors `commands::releases::ReleaseCard`.
+*/
 export interface ReleaseCard {
   id: string;
   title: string;
   artist: string;
-  /** `YYYY-MM-DD`, or `YYYY-MM` / `YYYY` when MusicBrainz knows no more. */
+  /**
+  `YYYY-MM-DD`, or `YYYY-MM` / `YYYY` when MusicBrainz knows no more.
+  */
   releaseDate: string;
   primaryType: string | null;
   secondaryTypes: string[];
   inLibrary: boolean;
   coverUrl: string;
   qobuzUrl: string;
-  /** True when `qobuzUrl` is the album itself rather than a search. */
+  /**
+  True when `qobuzUrl` is the album itself rather than a search.
+  */
   qobuzExact: boolean;
   musicbrainzUrl: string;
 }
@@ -47,18 +53,26 @@ interface FeedViewRaw {
 export interface FeedView {
   checkedAt: Date | null;
   running: boolean;
-  /** False until the user has checked once. */
+  /**
+  False until the user has checked once.
+  */
   started: boolean;
-  /** The window the releases shown cover. */
+  /**
+  The window the releases shown cover.
+  */
   windowDays: number;
-  /** The window the last finished check fetched; null before one has finished. */
+  /**
+  The window the last finished check fetched; null before one has finished.
+  */
   fetchedWindowDays: number | null;
   releases: ReleaseCard[];
   lastError: string | null;
   qobuzError: string | null;
 }
 
-/** Mirrors `library::releases::feed::ReleasePrefs`; snake_case crosses IPC as-is. */
+/**
+Mirrors `library::releases::feed::ReleasePrefs`; snake_case crosses IPC as-is.
+*/
 export interface ReleasePrefs {
   window_days: number;
   qobuz_app_id: string | null;
@@ -108,7 +122,9 @@ function fromRaw(raw: FeedViewRaw): FeedView {
   };
 }
 
-/** "Album", "Album · Live", "Single". */
+/**
+"Album", "Album · Live", "Single".
+*/
 export function releaseKind(r: Pick<ReleaseCard, 'primaryType' | 'secondaryTypes'>): string {
   return [r.primaryType, ...r.secondaryTypes].filter((t): t is string => !!t).join(' · ');
 }
@@ -116,40 +132,38 @@ export function releaseKind(r: Pick<ReleaseCard, 'primaryType' | 'secondaryTypes
 @Injectable({ providedIn: 'root' })
 export class ReleasesService implements OnDestroy {
   private readonly tauri = inject(TauriService);
+  private readonly unlisteners: UnlistenFn[] = [];
+  /**
+  Bumped per `refresh()`; a reply that is not the latest is dropped,
+  so a snapshot taken mid-run cannot land after the finished event's
+  refresh and put the view back into "Checking…".
+  */
+  #refreshSeq = 0;
 
   readonly feed = signal<FeedView>(EMPTY_FEED);
-  /** Set from `releases:progress` while a refresh runs. */
+  /**
+  Set from `releases:progress` while a refresh runs.
+  */
   readonly progress = signal<ReleaseProgress | null>(null);
-  /** The run state, as the backend last reported it. */
+  /**
+  The run state, as the backend last reported it.
+  */
   readonly running = signal(false);
   /**
-   * The error the last run ended with, from `releases:finished`. The
-   * backend also stores it in the feed; this covers a run that could
-   * not write the file.
-   */
+  The error the last run ended with, from `releases:finished`. The
+  backend also stores it in the feed; this covers a run that could
+  not write the file.
+  */
   readonly runError = signal<string | null>(null);
 
   readonly releases = computed(this.#computeReleases.bind(this));
-
-  #computeReleases(): ReleaseCard[] {
-    return this.feed().releases;
-  }
-
-  private readonly unlisteners: UnlistenFn[] = [];
-  /**
-   * Bumped per `refresh()`; a reply that is not the latest is dropped,
-   * so a snapshot taken mid-run cannot land after the finished event's
-   * refresh and put the view back into "Checking…".
-   */
-  #refreshSeq = 0;
 
   constructor() {
     void this.subscribe();
   }
 
-  ngOnDestroy(): void {
-    for (const off of this.unlisteners) off();
-    this.unlisteners.length = 0;
+  #computeReleases(): ReleaseCard[] {
+    return this.feed().releases;
   }
 
   private async subscribe(): Promise<void> {
@@ -171,7 +185,14 @@ export class ReleasesService implements OnDestroy {
     );
   }
 
-  /** Re-read the stored feed. Cheap: it is a file read, not a network call. */
+  ngOnDestroy(): void {
+    for (const off of this.unlisteners) off();
+    this.unlisteners.length = 0;
+  }
+
+  /**
+  Re-read the stored feed. Cheap: it is a file read, not a network call.
+  */
   async refresh(): Promise<void> {
     const seq = ++this.#refreshSeq;
     const raw = await this.tauri.invoke<FeedViewRaw>('get_new_releases');
@@ -182,7 +203,9 @@ export class ReleasesService implements OnDestroy {
     if (!view.running) this.progress.set(null);
   }
 
-  /** Ask the backend to check MusicBrainz (and Qobuz) now. */
+  /**
+  Ask the backend to check MusicBrainz (and Qobuz) now.
+  */
   async checkNow(): Promise<void> {
     // A feed reply already in flight predates this check; drop it, or
     // its running:false would put the idle view back.
@@ -205,7 +228,9 @@ export class ReleasesService implements OnDestroy {
     return this.tauri.invoke<ReleasePrefs>('get_release_prefs');
   }
 
-  /** Returns what was stored (the window clamped, the app_id trimmed). */
+  /**
+  Returns what was stored (the window clamped, the app_id trimmed).
+  */
   async setPrefs(prefs: ReleasePrefs): Promise<ReleasePrefs> {
     return this.tauri.invoke<ReleasePrefs>('set_release_prefs', { prefs });
   }

@@ -16,7 +16,7 @@ interface BrowserInternals {
   paneTitle(column: DistinctColumn): string;
   isSelected(column: DistinctColumn, value: string): boolean;
   activeValuesFor(column: DistinctColumn): string[];
-  toggle(column: DistinctColumn, value: string, multi: boolean): Promise<void>;
+  toggle(column: DistinctColumn, value: string, isMulti: boolean): Promise<void>;
   onValueClick(column: DistinctColumn, value: string, event: MouseEvent): void;
   clearPane(column: DistinctColumn): void;
   onPaneSearchInput(index: number, event: Event): void;

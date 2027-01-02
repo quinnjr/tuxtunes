@@ -60,7 +60,7 @@ describe('TrackInfoComponent', () => {
     ui.trackInfo.set({ trackId: 7 });
     fixture.detectChanges();
     const value = (name: string) =>
-      el.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.value;
+      el.querySelector<HTMLInputElement>(`input[name="${CSS.escape(name)}"]`)!.value;
     expect(value('title')).toBe('Anthem, Pt. 2');
     expect(value('artist')).toBe('blink-182');
     expect(value('album')).toBe('TOYPAJ');
@@ -100,7 +100,7 @@ describe('TrackInfoComponent', () => {
     ui.trackInfo.set({ trackId: 7 });
     fixture.detectChanges();
     const genre = el.querySelector<HTMLInputElement>('input[name="genre"]')!;
-    genre.value = '   ';
+    genre.value = ' '.repeat(3);
     genre.dispatchEvent(new Event('input'));
     const title = el.querySelector<HTMLInputElement>('input[name="title"]')!;
     title.value = '  ';
@@ -140,7 +140,7 @@ describe('TrackInfoComponent', () => {
     fixture.detectChanges();
     el.querySelector('form')!.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
-    await new Promise((r) => setTimeout(r));
+    await new Promise((r) => setTimeout(r, 0));
     expect(ui.lastError()).toContain('tag write failed');
     expect(ui.trackInfo()).not.toBeNull();
   });

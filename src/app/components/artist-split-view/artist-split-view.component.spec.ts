@@ -112,9 +112,9 @@ describe('ArtistSplitViewComponent', () => {
     ]);
     const fetchSpy = vi
       .spyOn(library, 'tracksForAlbum')
-      .mockImplementation(async (_a, album) =>
-        album === 'A1' ? [TRACK(1)] : album === 'A2' ? [TRACK(2)] : [TRACK(3)],
-      );
+      .mockImplementation(async (_a, album) => [
+        album === 'A1' ? TRACK(1) : TRACK(album === 'A2' ? 2 : 3),
+      ]);
     await cmp.select({ artist: 'X', albumCount: 2, trackCount: 2 });
     expect(cmp.selected()).toBe('X');
     expect(fetchSpy).toHaveBeenCalledTimes(2);
@@ -123,9 +123,9 @@ describe('ArtistSplitViewComponent', () => {
 
   it('play() forwards to PlaybackService', async () => {
     const { cmp, playback } = setup();
-    const spy = vi.spyOn(playback, 'play').mockResolvedValue(true);
+    const didPlay = vi.spyOn(playback, 'play').mockResolvedValue(true);
     await cmp.play(TRACK(9));
-    expect(spy).toHaveBeenCalledWith(9);
+    expect(didPlay).toHaveBeenCalledWith(9);
   });
 
   it('select() sets the artist, clears tracks, and reports the error when one tracksForAlbum rejects', async () => {

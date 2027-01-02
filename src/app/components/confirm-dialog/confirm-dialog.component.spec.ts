@@ -18,7 +18,8 @@ function setup() {
   };
 }
 
-function open(ui: UiService, onConfirm = vi.fn()) {
+function open(ui: UiService) {
+  const onConfirm = vi.fn();
   ui.confirm.set({
     title: 'Delete Folder',
     message: 'Delete the folder “Rock”?',

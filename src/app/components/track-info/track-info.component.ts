@@ -34,10 +34,10 @@ const EMPTY_FORM: FormState = {
 };
 
 /**
- * "Get Info…" editor for a track's descriptive metadata. Driven by
- * `ui.trackInfo`. Saving writes the file's tags and the DB through the
- * backend; failures keep the dialog open so nothing typed is lost.
- */
+"Get Info…" editor for a track's descriptive metadata. Driven by
+`ui.trackInfo`. Saving writes the file's tags and the DB through the
+backend; failures keep the dialog open so nothing typed is lost.
+*/
 @Component({
   selector: 'app-track-info',
   imports: [ModalSheetDirective],
@@ -52,12 +52,6 @@ export class TrackInfoComponent {
   protected readonly saving = signal(false);
 
   protected readonly row = computed(this.#computeRow.bind(this));
-
-  #computeRow() {
-    const req = this.ui.trackInfo();
-    if (req === null) return null;
-    return this.library.tracksById().get(req.trackId) ?? null;
-  }
 
   constructor() {
     // Re-seed the form each time a (different) track is opened.
@@ -80,12 +74,19 @@ export class TrackInfoComponent {
     });
   }
 
+  #computeRow() {
+    const req = this.ui.trackInfo();
+    return req === null ? null : (this.library.tracksById().get(req.trackId) ?? null);
+  }
+
   @HostListener('document:keydown.escape')
   onEscape(): void {
     if (this.ui.trackInfo() !== null) this.cancel();
   }
 
-  /** Keep keystrokes away from global single-key shortcuts. */
+  /**
+  Keep keystrokes away from global single-key shortcuts.
+  */
   protected onKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Escape') event.stopPropagation();
   }
@@ -137,8 +138,7 @@ function optText(value: string): string | null {
 }
 
 function optInt(value: string): number | null {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) return null;
-  const n = Number.parseInt(trimmed, 10);
-  return Number.isNaN(n) ? null : n;
+  // The leading digits, so "1999 remaster" still reads as 1999.
+  const digits = /^[+-]?\d+/.exec(value.trim())?.[0];
+  return digits === undefined ? null : Number(digits);
 }

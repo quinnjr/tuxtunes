@@ -1,19 +1,27 @@
 import { Injectable, signal } from '@angular/core';
 
 export interface ContextMenuItem {
-  /** Display label. Use `---` as a divider. */
+  /**
+  Display label. Use `---` as a divider.
+  */
   label: string;
   action?: () => void | Promise<void>;
-  /** Render the item as a destructive variant (red-ish accent). */
+  /**
+  Render the item as a destructive variant (red-ish accent).
+  */
   destructive?: boolean;
-  /** Disabled items are visible but not clickable. */
+  /**
+  Disabled items are visible but not clickable.
+  */
   disabled?: boolean;
-  /** Show a leading checkmark (column toggles and the like). */
+  /**
+  Show a leading checkmark (column toggles and the like).
+  */
   checked?: boolean;
   /**
-   * Submenu items (one level). An item with children ignores `action`;
-   * hovering or clicking it opens the flyout instead.
-   */
+  Submenu items (one level). An item with children ignores `action`;
+  hovering or clicking it opens the flyout instead.
+  */
   children?: ContextMenuItem[];
 }
 
@@ -25,26 +33,28 @@ export interface ContextMenuState {
 
 @Injectable({ providedIn: 'root' })
 export class ContextMenuService {
-  /** Currently-open menu, or null when nothing is shown. */
-  readonly open = signal<ContextMenuState | null>(null);
-
   /**
-   * What had focus when the menu opened, so Escape/selection can hand it
-   * back. Captured in `show()`, before the menu is inserted and takes
-   * focus itself.
-   */
+  What had focus when the menu opened, so Escape/selection can hand it
+  back. Captured in `show()`, before the menu is inserted and takes
+  focus itself.
+  */
   private restoreFocusTo: HTMLElement | null = null;
 
   /**
-   * Show the menu at the event's screen position. The caller passes the
-   * action items; the service handles geometry, dismissal, and ESC.
-   *
-   * Propagation must stop here: the same contextmenu event would
-   * otherwise bubble on to ContextMenuComponent's document-level
-   * dismiss handler and close the menu in the very dispatch that
-   * opened it. It also keeps an ancestor's area menu from replacing a
-   * row's menu.
-   */
+  Currently-open menu, or null when nothing is shown.
+  */
+  readonly open = signal<ContextMenuState | null>(null);
+
+  /**
+  Show the menu at the event's screen position. The caller passes the
+  action items; the service handles geometry, dismissal, and ESC.
+  
+  Propagation must stop here: the same contextmenu event would
+  otherwise bubble on to ContextMenuComponent's document-level
+  dismiss handler and close the menu in the very dispatch that
+  opened it. It also keeps an ancestor's area menu from replacing a
+  row's menu.
+  */
   show(event: MouseEvent, items: ContextMenuItem[]): void {
     event.preventDefault();
     event.stopPropagation();
@@ -72,8 +82,12 @@ export class ContextMenuService {
     // open a modal, which moves focus into itself — restoring here would
     // yank focus back out from behind it.
     queueMicrotask(() => {
-      if (document.activeElement !== document.body) return;
-      if (!target.isConnected || target.closest('[inert]') !== null) return;
+      if (
+        document.activeElement !== document.body ||
+        !target.isConnected ||
+        target.closest('[inert]') !== null
+      )
+        return;
       target.focus();
     });
   }

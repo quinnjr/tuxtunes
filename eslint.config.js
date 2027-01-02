@@ -57,7 +57,7 @@ export default tseslint.config(
         { type: 'element', prefix: 'app', style: 'kebab-case' },
       ],
       'unicorn/filename-case': ['error', { cases: { kebabCase: true } }],
-      'unicorn/prevent-abbreviations': 'off',
+      'unicorn/name-replacements': 'off',
       'unicorn/no-null': 'off',
       'unicorn/prefer-top-level-await': 'off',
     },
