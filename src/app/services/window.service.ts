@@ -63,7 +63,7 @@ a browser still renders.
 @Injectable({ providedIn: 'root' })
 export class WindowService {
   private readonly tauri = inject(TauriService);
-  private readonly win: Window | null = this.available ? getCurrentWindow() : null;
+  private readonly win: Window | null = isTauri() ? getCurrentWindow() : null;
 
   /**
   Monotonic token so a slow, superseded state read cannot overwrite a newer one.
@@ -75,7 +75,7 @@ export class WindowService {
   /**
   False under plain `ng serve` in a browser; every control hides.
   */
-  readonly available: boolean = isTauri();
+  readonly available: boolean = this.win !== null;
 
   readonly platform = signal<Platform>(detectPlatform(globalThis.navigator?.userAgent ?? ''));
 

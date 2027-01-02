@@ -152,7 +152,10 @@ describe('buildPlaylistTree', () => {
       pl({ id: 2, name: 'B', parentId: 1, kind: 'folder' }),
       pl({ id: 3, name: 'C', parentId: 1 }),
     ]);
-    expect(tree.map((n) => n.playlist.name).toSorted((x, y) => x.localeCompare(y))).toEqual(['A', 'B']);
+    expect(tree.map((n) => n.playlist.name).toSorted((x, y) => x.localeCompare(y))).toEqual([
+      'A',
+      'B',
+    ]);
     const a = tree.find((n) => n.playlist.name === 'A')!;
     const b = tree.find((n) => n.playlist.name === 'B')!;
     expect(a.children.map((n) => n.playlist.name)).toEqual(['C']);

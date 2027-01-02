@@ -139,7 +139,7 @@ export class PreferencesService implements OnDestroy {
     ]);
     this.libraryRoot.set(root);
     this.organizeScheme.set(scheme);
-    this.keepOrganized.set(shouldKeep);
+    this.keepOrganized.set(keep);
   }
 
   /**

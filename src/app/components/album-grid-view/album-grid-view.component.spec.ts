@@ -133,9 +133,11 @@ describe('AlbumGridViewComponent', () => {
   it('artwork lookups are capped at 4 in flight and drain in order', async () => {
     const pending: ((v: unknown) => void)[] = [];
     const { cmp, stub } = setup(async (cmd) => {
-      return cmd === 'resolve_album_artwork' ? new Promise((r) => {
+      return cmd === 'resolve_album_artwork'
+        ? new Promise((r) => {
             pending.push(r);
-          }) : [];
+          })
+        : [];
     });
     for (let i = 0; i < 6; i += 1) cmp.onCardVisible(ALBUM({ album: `A${i}`, artworkPath: null }));
     await flush();

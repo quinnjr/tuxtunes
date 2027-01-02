@@ -197,7 +197,7 @@ export class TrackListViewComponent implements OnInit {
       this.selection.set(new Set());
       return;
     }
-    if (shift) {
+    if (isShift) {
       await this.removeTargets(targets, 'remove_tracks');
       return;
     }

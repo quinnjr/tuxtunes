@@ -233,8 +233,7 @@ export class ContextMenuComponent {
     if (item === null || item.disabled) return;
 
     const doesOpenSubmenu =
-      this.hasChildren(item) &&
-      ['ArrowRight', 'Enter', ' '].includes(event.key);
+      this.hasChildren(item) && ['ArrowRight', 'Enter', ' '].includes(event.key);
     if (doesOpenSubmenu) {
       event.preventDefault();
       this.openSubmenu(this.indexOf(item));
