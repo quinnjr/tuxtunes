@@ -23,31 +23,39 @@ export class DeviceDetailComponent {
   protected readonly devices = inject(DeviceService);
   protected readonly library = inject(LibraryService);
 
-  /** Whether the raw sync log is expanded. */
+  /**
+  Whether the raw sync log is expanded.
+  */
   protected readonly logOpen = signal(false);
   protected readonly location = deviceLocation;
 
   /**
-   * Selection as the user has left it, ahead of the round-trip.
-   *
-   * `device().selection` only updates after `update_device_selection`
-   * and the refresh that follows it both resolve, so two quick clicks
-   * would each build from the same stale snapshot and the first would
-   * be lost. Keyed by device id so it cannot leak across devices.
-   */
+  Selection as the user has left it, ahead of the round-trip.
+  
+  `device().selection` only updates after `update_device_selection`
+  and the refresh that follows it both resolve, so two quick clicks
+  would each build from the same stale snapshot and the first would
+  be lost. Keyed by device id so it cannot leak across devices.
+  */
   readonly #pending = signal<{ deviceId: number; selection: SelectionEntry[] } | null>(null);
 
-  /** The selection to render and to build the next edit from. */
+  /**
+  The selection to render and to build the next edit from.
+  */
   #currentSelection(device: Device): SelectionEntry[] {
     const pending = this.#pending();
     return pending?.deviceId === device.id ? pending.selection : device.selection;
   }
 
   protected readonly device = computed<Device | undefined>(this.#computeDevice.bind(this));
-  /** Playlists and smart playlists, flat; folders cannot be synced. */
+  /**
+  Playlists and smart playlists, flat; folders cannot be synced.
+  */
   protected readonly syncablePlaylists = computed<Playlist[]>(this.#computeSyncable.bind(this));
   protected readonly running = computed(this.#computeRunning.bind(this));
-  /** Progress percentage of the current phase, floored. */
+  /**
+  Progress percentage of the current phase, floored.
+  */
   protected readonly percent = computed(this.#computePercent.bind(this));
   protected readonly usedPercent = computed(this.#computeUsedPercent.bind(this));
 
@@ -94,8 +102,7 @@ export class DeviceDetailComponent {
 
   #computePercent(): number {
     const p = this.progress();
-    if (p === null || p.total === 0) return 0;
-    return Math.min(100, Math.floor((p.current / p.total) * 100));
+    return p === null || p.total === 0 ? 0 : Math.min(100, Math.floor((p.current / p.total) * 100));
   }
 
   #computeUsedPercent(): number | null {
@@ -104,8 +111,9 @@ export class DeviceDetailComponent {
     const free = plan?.freeBytes ?? null;
     // A transport that cannot report free space leaves both null, and
     // there is no capacity bar to draw.
-    if (total === null || free === null || total === 0) return null;
-    return Math.round(((total - free) / total) * 100);
+    return total === null || free === null || total === 0
+      ? null
+      : Math.round(((total - free) / total) * 100);
   }
 
   protected isSelected(playlist: Playlist): boolean {
@@ -118,11 +126,11 @@ export class DeviceDetailComponent {
   }
 
   /**
-   * Toggling writes the whole selection back, since the backend stores
-   * it as one JSON column. Reading from the current row each time
-   * means a concurrent change is not silently clobbered by a stale
-   * snapshot held in the template.
-   */
+  Toggling writes the whole selection back, since the backend stores
+  it as one JSON column. Reading from the current row each time
+  means a concurrent change is not silently clobbered by a stale
+  snapshot held in the template.
+  */
   protected toggle(playlist: Playlist): void {
     const device = this.device();
     if (!device) return;
@@ -187,8 +195,10 @@ export class DeviceDetailComponent {
     this.setMirrorDeletes(device, (event.target as HTMLInputElement).checked);
   }
 
-  /** The app already has one byte formatter; a second one that
-   * disagreed (1000-based "GB" vs 1024-based "GiB") would show two
-   * different sizes for the same number in one window. */
+  /**
+  The app already has one byte formatter; a second one that
+  disagreed (1000-based "GB" vs 1024-based "GiB") would show two
+  different sizes for the same number in one window.
+  */
   protected readonly bytes = formatByteSize;
 }

@@ -116,7 +116,9 @@ export class ImportWizardComponent {
     this.step.set('conflict');
   }
 
-  /** Create the source; on failure stay on this step with the error shown. */
+  /**
+  Create the source; on failure stay on this step with the error shown.
+  */
   protected async submitConflict(): Promise<void> {
     const mappings: PathMapping[] = this.pathRows().filter((r) => r.from && r.to);
     const id = await this.ui.guard(

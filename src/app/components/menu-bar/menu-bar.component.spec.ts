@@ -187,7 +187,9 @@ describe('MenuBarComponent', () => {
   });
 
   describe('Exit', () => {
-    /** A WindowService that reports the app is running under Tauri. */
+    /**
+    A WindowService that reports the app is running under Tauri.
+    */
     const inTauri = (quit = vi.fn().mockResolvedValue(undefined)) => ({
       provide: WindowService,
       useValue: {
@@ -200,7 +202,9 @@ describe('MenuBarComponent', () => {
       },
     });
 
-    /** The File menu's Exit button, or null when it is not rendered. */
+    /**
+    The File menu's Exit button, or null when it is not rendered.
+    */
     const exitButton = (host: HTMLElement): HTMLButtonElement | null =>
       [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) =>
         (b.textContent ?? '').includes('Exit'),
@@ -318,7 +322,7 @@ describe('MenuBarComponent', () => {
       try {
         cmp.toggle('settings');
         fixture.detectChanges();
-        await new Promise((r) => setTimeout(r));
+        await new Promise((r) => setTimeout(r, 0));
         const el = fixture.nativeElement as HTMLElement;
         const first = el.querySelector<HTMLElement>(
           '[data-menu-dropdown="settings"] [role="menuitem"]',

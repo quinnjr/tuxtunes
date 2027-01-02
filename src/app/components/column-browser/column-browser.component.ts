@@ -30,22 +30,26 @@ export class ColumnBrowserComponent implements OnInit {
   protected readonly library = inject(LibraryService);
   private readonly ui = inject(UiService);
 
-  /** Three fixed panes for v1. Configurable column choice is deferred. */
+  /**
+  Three fixed panes for v1. Configurable column choice is deferred.
+  */
   protected readonly panes = signal<PaneState[]>([
     { column: 'genre', values: [] },
     { column: 'artist', values: [] },
     { column: 'album', values: [] },
   ]);
 
-  /** Pane-search inputs, one per pane index. */
+  /**
+  Pane-search inputs, one per pane index.
+  */
   protected readonly paneSearch = signal<string[]>(['', '', '']);
 
   /**
-   * Filtered+rendered values per pane, derived from `panes` + `paneSearch`.
-   * The pane-local search is a substring filter applied client-side over
-   * the already-fetched distinct values; selection counts come from the
-   * server query so they remain accurate under cross-column filters.
-   */
+  Filtered+rendered values per pane, derived from `panes` + `paneSearch`.
+  The pane-local search is a substring filter applied client-side over
+  the already-fetched distinct values; selection counts come from the
+  server query so they remain accurate under cross-column filters.
+  */
   protected readonly visiblePanes = computed(this.#computeVisiblePanes.bind(this));
 
   constructor() {
@@ -74,7 +78,9 @@ export class ColumnBrowserComponent implements OnInit {
     });
   }
 
-  /** Re-query every pane; on failure report once and keep the old values. */
+  /**
+  Re-query every pane; on failure report once and keep the old values.
+  */
   protected async refreshAll(): Promise<void> {
     const panes = this.panes();
     const next = await this.ui.guard(
@@ -104,11 +110,11 @@ export class ColumnBrowserComponent implements OnInit {
   }
 
   /**
-   * Toggle membership of `value` in column's active filter slot. Multi-
-   * select is union semantics: shift/ctrl-click adds; plain click
-   * collapses to that single value (or clears if it was the only one
-   * already selected).
-   */
+  Toggle membership of `value` in column's active filter slot. Multi-
+  select is union semantics: shift/ctrl-click adds; plain click
+  collapses to that single value (or clears if it was the only one
+  already selected).
+  */
   protected async toggle(column: DistinctColumn, value: string, multi: boolean): Promise<void> {
     const current = this.activeValuesFor(column);
     let next: string[];

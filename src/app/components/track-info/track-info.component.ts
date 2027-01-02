@@ -34,10 +34,10 @@ const EMPTY_FORM: FormState = {
 };
 
 /**
- * "Get Info…" editor for a track's descriptive metadata. Driven by
- * `ui.trackInfo`. Saving writes the file's tags and the DB through the
- * backend; failures keep the dialog open so nothing typed is lost.
- */
+"Get Info…" editor for a track's descriptive metadata. Driven by
+`ui.trackInfo`. Saving writes the file's tags and the DB through the
+backend; failures keep the dialog open so nothing typed is lost.
+*/
 @Component({
   selector: 'app-track-info',
   imports: [ModalSheetDirective],
@@ -55,8 +55,7 @@ export class TrackInfoComponent {
 
   #computeRow() {
     const req = this.ui.trackInfo();
-    if (req === null) return null;
-    return this.library.tracksById().get(req.trackId) ?? null;
+    return req === null ? null : (this.library.tracksById().get(req.trackId) ?? null);
   }
 
   constructor() {
@@ -85,7 +84,9 @@ export class TrackInfoComponent {
     if (this.ui.trackInfo() !== null) this.cancel();
   }
 
-  /** Keep keystrokes away from global single-key shortcuts. */
+  /**
+  Keep keystrokes away from global single-key shortcuts.
+  */
   protected onKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Escape') event.stopPropagation();
   }

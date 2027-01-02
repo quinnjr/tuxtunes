@@ -66,14 +66,14 @@ describe('NamePromptComponent', () => {
     const { fixture, el, ui } = setup();
     ui.namePrompt.set({ title: 'New Playlist', initial: '', onSubmit: vi.fn() });
     fixture.detectChanges();
-    await new Promise((r) => setTimeout(r));
+    await new Promise((r) => setTimeout(r, 0));
     expect(document.activeElement).toBe(el.querySelector('input'));
 
     ui.namePrompt.set(null);
     fixture.detectChanges();
     ui.namePrompt.set({ title: 'Rename Playlist', initial: 'x', onSubmit: vi.fn() });
     fixture.detectChanges();
-    await new Promise((r) => setTimeout(r));
+    await new Promise((r) => setTimeout(r, 0));
     expect(document.activeElement).toBe(el.querySelector('input'));
   });
 
@@ -103,7 +103,7 @@ describe('NamePromptComponent', () => {
     const { fixture, el, ui } = setup();
     ui.namePrompt.set({ title: 'New Playlist', initial: '', onSubmit: vi.fn() });
     fixture.detectChanges();
-    await new Promise((r) => setTimeout(r));
+    await new Promise((r) => setTimeout(r, 0));
     const form = el.querySelector('form')!;
     const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
     form.dispatchEvent(down);

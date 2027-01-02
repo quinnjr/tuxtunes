@@ -133,8 +133,7 @@ describe('AlbumGridViewComponent', () => {
   it('artwork lookups are capped at 4 in flight and drain in order', async () => {
     const pending: ((v: unknown) => void)[] = [];
     const { cmp, stub } = setup(async (cmd) => {
-      if (cmd === 'resolve_album_artwork') return new Promise((r) => pending.push(r));
-      return [];
+      return cmd === 'resolve_album_artwork' ? new Promise((r) => pending.push(r)) : [];
     });
     for (let i = 0; i < 6; i += 1) cmp.onCardVisible(ALBUM({ album: `A${i}`, artworkPath: null }));
     await flush();
@@ -151,10 +150,10 @@ describe('AlbumGridViewComponent', () => {
   });
 
   it('a failed lookup is not cached as a permanent miss — the next scroll-into-view retries it', async () => {
-    let fail = true;
+    let isFail = true;
     const { cmp, stub } = setup(async (cmd) => {
       if (cmd === 'resolve_album_artwork') {
-        if (fail) throw new Error('transient');
+        if (isFail) throw new Error('transient');
         return null;
       }
       return [];
@@ -164,7 +163,7 @@ describe('AlbumGridViewComponent', () => {
     await flush();
     expect(stub.invoke.mock.calls.filter((c) => c[0] === 'resolve_album_artwork')).toHaveLength(1);
 
-    fail = false;
+    isFail = false;
     cmp.onCardVisible(a);
     await flush();
     expect(stub.invoke.mock.calls.filter((c) => c[0] === 'resolve_album_artwork')).toHaveLength(2);

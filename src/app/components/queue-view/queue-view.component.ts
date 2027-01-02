@@ -18,7 +18,9 @@ export class QueueViewComponent {
   private readonly library = inject(LibraryService);
   private readonly ui = inject(UiService);
 
-  /** Warn glyph for a track whose file is not on disk. */
+  /**
+  Warn glyph for a track whose file is not on disk.
+  */
   protected readonly faTriangleExclamation = faTriangleExclamation;
 
   protected formatTime(ms: number): string {
@@ -68,15 +70,17 @@ export class QueueViewComponent {
     return isCurrentTrack(this.playback, t);
   }
 
-  /** Tooltip explaining a dimmed row; null for healthy rows. */
+  /**
+  Tooltip explaining a dimmed row; null for healthy rows.
+  */
   protected rowTitle(t: TrackRow): string | null {
     return trackRowTitle(t);
   }
 
   /**
-   * Save the live queue as a regular playlist. Reuses the same
-   * create-add-refresh flow as "New Playlist…" from a track selection.
-   */
+  Save the live queue as a regular playlist. Reuses the same
+  create-add-refresh flow as "New Playlist…" from a track selection.
+  */
   protected saveAsPlaylist(): void {
     if (this.playback.queue().length === 0) return;
     this.ui.namePrompt.set({

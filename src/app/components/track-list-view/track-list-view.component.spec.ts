@@ -86,7 +86,9 @@ function setup(
 }
 
 describe('TrackListViewComponent', () => {
-  /** Let the mount-time refresh settle so `loading` has returned to 0. */
+  /**
+  Let the mount-time refresh settle so `loading` has returned to 0.
+  */
   async function settle(fixture: { detectChanges(): void }): Promise<void> {
     for (let i = 0; i < 4; i += 1) await Promise.resolve();
     fixture.detectChanges();
@@ -524,8 +526,7 @@ describe('TrackListViewComponent', () => {
 
   it('context-menu "Remove from Library" names what could not be removed, and still refreshes', async () => {
     const { cmp, ctx, library, invoke } = setup(async (cmd: string) => {
-      if (cmd === 'remove_tracks') return { removed: [2], failed: ['Track 1'] };
-      return [];
+      return cmd === 'remove_tracks' ? { removed: [2], failed: ['Track 1'] } : [];
     });
     library.tracks.set([TRACK(1), TRACK(2)]);
     cmp.selection.set(new Set([1, 2]));

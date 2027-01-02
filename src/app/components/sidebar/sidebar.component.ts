@@ -16,27 +16,29 @@ import { SyncService } from '../../services/sync.service';
 import { LibraryView, UiService, filtersLibrary } from '../../services/ui.service';
 import { Device, deviceLocation } from '../../models/device';
 
-/** A playlist plus its (already-sorted) children, for the sidebar tree. */
+/**
+A playlist plus its (already-sorted) children, for the sidebar tree.
+*/
 export interface PlaylistNode {
   playlist: Playlist;
   children: PlaylistNode[];
 }
 
 /**
- * Build a folder tree from the flat playlist list. Siblings keep the
- * backend's order (sort_order, then name). A playlist whose parent is
- * missing is promoted to the root rather than dropped, so a stale
- * parent link never hides a playlist.
- *
- * A `parent_id` cycle of length >= 2 (A -> B -> A, or longer) leaves
- * every node in it — and anything hanging off it — unreachable from
- * `roots`, since each is only ever linked as some other cycle member's
- * child. `promoteCycles` finds those unreached nodes, tells cycle
- * members apart from nodes merely hanging off a cycle, and promotes
- * just the cycle members to root (unlinking each from whichever
- * sibling was holding it) so the cycle renders as top-level folders
- * instead of silently vanishing.
- */
+Build a folder tree from the flat playlist list. Siblings keep the
+backend's order (sort_order, then name). A playlist whose parent is
+missing is promoted to the root rather than dropped, so a stale
+parent link never hides a playlist.
+
+A `parent_id` cycle of length >= 2 (A -> B -> A, or longer) leaves
+every node in it — and anything hanging off it — unreachable from
+`roots`, since each is only ever linked as some other cycle member's
+child. `promoteCycles` finds those unreached nodes, tells cycle
+members apart from nodes merely hanging off a cycle, and promotes
+just the cycle members to root (unlinking each from whichever
+sibling was holding it) so the cycle renders as top-level folders
+instead of silently vanishing.
+*/
 export function buildPlaylistTree(playlists: readonly Playlist[]): PlaylistNode[] {
   const nodes = new Map<number, PlaylistNode>();
   for (const p of playlists) nodes.set(p.id, { playlist: p, children: [] });
@@ -63,8 +65,8 @@ function promoteCycles(nodes: Map<number, PlaylistNode>, roots: PlaylistNode[]):
   visit(roots);
 
   for (const node of nodes.values()) {
-    if (reachedFromRoot.has(node.playlist.id)) continue;
-    if (!isCycleMember(node, nodes, reachedFromRoot)) continue;
+    if (reachedFromRoot.has(node.playlist.id) || !isCycleMember(node, nodes, reachedFromRoot))
+      continue;
     const parentId = node.playlist.parentId;
     const parent = parentId === null ? undefined : nodes.get(parentId);
     if (parent) {
@@ -75,7 +77,9 @@ function promoteCycles(nodes: Map<number, PlaylistNode>, roots: PlaylistNode[]):
   }
 }
 
-/** Walks `node`'s parent chain; true if it leads back to `node` itself. */
+/**
+Walks `node`'s parent chain; true if it leads back to `node` itself.
+*/
 function isCycleMember(
   node: PlaylistNode,
   nodes: Map<number, PlaylistNode>,
@@ -106,7 +110,9 @@ export class SidebarComponent implements OnInit {
   protected readonly deviceSvc = inject(DeviceService);
   private readonly releases = inject(ReleasesService);
 
-  /** Feed releases the library does not hold yet. */
+  /**
+  Feed releases the library does not hold yet.
+  */
   protected readonly newReleaseCount = computed(this.#computeNewReleaseCount.bind(this));
 
   #computeNewReleaseCount(): number {
@@ -140,10 +146,10 @@ export class SidebarComponent implements OnInit {
   // ---------------------------------------------------------------- //
 
   /**
-   * A device is shown attached when it has been seen since the app
-   * last looked. For a filesystem device that means its mount is still
-   * a directory, which `refresh_devices` re-checks.
-   */
+  A device is shown attached when it has been seen since the app
+  last looked. For a filesystem device that means its mount is still
+  a directory, which `refresh_devices` re-checks.
+  */
   protected isAttached(device: Device): boolean {
     return device.lastSeenAt !== null;
   }
@@ -158,11 +164,12 @@ export class SidebarComponent implements OnInit {
     );
   }
 
-  /** Whole-run percentage, floored, for the row's inline indicator. */
+  /**
+  Whole-run percentage, floored, for the row's inline indicator.
+  */
   protected syncPercent(): number {
     const p = this.deviceSvc.progress();
-    if (!p || p.total === 0) return 0;
-    return Math.min(100, Math.floor((p.current / p.total) * 100));
+    return !p || p.total === 0 ? 0 : Math.min(100, Math.floor((p.current / p.total) * 100));
   }
 
   protected deviceTitle(device: Device): string {
@@ -182,11 +189,11 @@ export class SidebarComponent implements OnInit {
   }
 
   /**
-   * Pick a mount point and register it. A device reaches TuxTunes as a
-   * gvfs/mtpfs mount, an SD card, or a DAP in mass-storage mode — all
-   * of which are a directory — so the native folder picker is the
-   * whole flow. Opens the new device on success.
-   */
+  Pick a mount point and register it. A device reaches TuxTunes as a
+  gvfs/mtpfs mount, an SD card, or a DAP in mass-storage mode — all
+  of which are a directory — so the native folder picker is the
+  whole flow. Opens the new device on success.
+  */
   protected addDevice(): void {
     void this.ui.guard(
       this.deviceSvc.pickAndAddDevice().then((id) => {
@@ -200,16 +207,16 @@ export class SidebarComponent implements OnInit {
   }
 
   protected onDeviceContextMenu(device: Device, event: MouseEvent): void {
-    const running = this.isSyncing(device);
+    const isRunning = this.isSyncing(device);
     this.ctx.show(event, [
       {
         label: 'Sync Now',
-        disabled: running,
+        disabled: isRunning,
         action: () => void this.ui.guard(this.deviceSvc.runNow(device.id)),
       },
       {
         label: 'Cancel Sync',
-        disabled: !running,
+        disabled: !isRunning,
         action: () => void this.ui.guard(this.deviceSvc.cancel(device.id)),
       },
       {
@@ -231,10 +238,10 @@ export class SidebarComponent implements OnInit {
   }
 
   /**
-   * Forgetting clears the manifest, so the next sync to this device
-   * re-uploads everything and can no longer prune what we wrote
-   * before. Worth a confirmation.
-   */
+  Forgetting clears the manifest, so the next sync to this device
+  re-uploads everything and can no longer prune what we wrote
+  before. Worth a confirmation.
+  */
   private confirmForget(device: Device): void {
     this.ui.confirm.set({
       title: 'Forget Device',
@@ -254,13 +261,13 @@ export class SidebarComponent implements OnInit {
   }
 
   /**
-   * "Genres" is a tracks view with the Column Browser pre-opened so the
-   * user lands on a genre-pivoted list. Other views just switch the
-   * top-level libraryView and leave the browser state alone. Any
-   * library view leaves the active playlist.
-   */
+  "Genres" is a tracks view with the Column Browser pre-opened so the
+  user lands on a genre-pivoted list. Other views just switch the
+  top-level libraryView and leave the browser state alone. Any
+  library view leaves the active playlist.
+  */
   protected setView(view: LibraryView): void {
-    const hadPlaylist = this.library.hasActivePlaylist();
+    const isHadPlaylist = this.library.hasActivePlaylist();
     this.library.activePlaylistId.set(null);
     if (view === 'genres') {
       this.ui.libraryView.set('tracks');
@@ -273,7 +280,7 @@ export class SidebarComponent implements OnInit {
     // eagerly on playlist → queue (or the releases feed) too, so a
     // later hop back to a library view (where hadPlaylist is already
     // false) lands on clean rows.
-    if (hadPlaylist && (this.ui.libraryView() === 'tracks' || !filtersLibrary(view))) {
+    if (isHadPlaylist && (this.ui.libraryView() === 'tracks' || !filtersLibrary(view))) {
       void this.ui.guard(this.library.refreshTracks());
     }
   }
@@ -287,9 +294,9 @@ export class SidebarComponent implements OnInit {
   }
 
   /**
-   * A node is a folder if the backend says so or if it has children —
-   * an older sync could have stored a folder as 'regular'.
-   */
+  A node is a folder if the backend says so or if it has children —
+  an older sync could have stored a folder as 'regular'.
+  */
   protected isFolder(node: PlaylistNode): boolean {
     return node.playlist.kind === 'folder' || node.children.length > 0;
   }
@@ -312,10 +319,10 @@ export class SidebarComponent implements OnInit {
   }
 
   /**
-   * The two creation items, shared by the node and area menus. A
-   * folder's menu passes its own id so the new playlist lands inside
-   * it; other rows pass their parent so the sibling goes next to them.
-   */
+  The two creation items, shared by the node and area menus. A
+  folder's menu passes its own id so the new playlist lands inside
+  it; other rows pass their parent so the sibling goes next to them.
+  */
   private newPlaylistItems(parentId: number | null): ContextMenuItem[] {
     return [
       {
@@ -337,20 +344,20 @@ export class SidebarComponent implements OnInit {
   }
 
   /**
-   * The playlists() signal may refresh (a sync finishing) while the
-   * menu is open; actions read the row again by id so they never work
-   * from a stale snapshot.
-   */
+  The playlists() signal may refresh (a sync finishing) while the
+  menu is open; actions read the row again by id so they never work
+  from a stale snapshot.
+  */
   private currentPlaylist(id: number, fallback: Playlist): Playlist {
     return this.library.playlists().find((x) => x.id === id) ?? fallback;
   }
 
   /**
-   * Right-click on a playlist/folder row: rename and delete for
-   * everything, edit for smart playlists, plus the creation items.
-   * Renames and deletes persist across syncs — the backend records a
-   * name override / tombstone so the reconciler honors them.
-   */
+  Right-click on a playlist/folder row: rename and delete for
+  everything, edit for smart playlists, plus the creation items.
+  Renames and deletes persist across syncs — the backend records a
+  name override / tombstone so the reconciler honors them.
+  */
   protected onPlaylistContextMenu(node: PlaylistNode, event: MouseEvent): void {
     const p = node.playlist;
     const items: ContextMenuItem[] = [];
@@ -385,9 +392,9 @@ export class SidebarComponent implements OnInit {
   }
 
   /**
-   * Deleting a folder orphans its children to the sidebar root — more
-   * than the clicked row — so that case confirms first.
-   */
+  Deleting a folder orphans its children to the sidebar root — more
+  than the clicked row — so that case confirms first.
+  */
   private async deleteWithFolderGuard(node: PlaylistNode): Promise<void> {
     const p = node.playlist;
     if (this.isFolder(node) && node.children.length > 0) {
@@ -408,12 +415,16 @@ export class SidebarComponent implements OnInit {
     await this.ui.guard(this.library.deletePlaylist(p.id));
   }
 
-  /** Right-click on the playlist section's empty space. */
+  /**
+  Right-click on the playlist section's empty space.
+  */
   protected onPlaylistAreaContextMenu(event: MouseEvent): void {
     this.ctx.show(event, this.newPlaylistItems(null));
   }
 
-  /** Folders expand/collapse; playlists open in the track list. */
+  /**
+  Folders expand/collapse; playlists open in the track list.
+  */
   protected onPlaylistClick(node: PlaylistNode): void {
     const p = node.playlist;
     if (this.isFolder(node)) {

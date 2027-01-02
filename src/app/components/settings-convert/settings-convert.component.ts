@@ -19,7 +19,9 @@ const SAMPLE_RATES: readonly Choice<number | null>[] = [
   { value: 192_000, label: '192 kHz' },
 ];
 
-/** AAC's MPEG-4 table stops at 96 kHz; the encoder rejects anything above. */
+/**
+AAC's MPEG-4 table stops at 96 kHz; the encoder rejects anything above.
+*/
 const AAC_SAMPLE_RATES: readonly Choice<number | null>[] = SAMPLE_RATES.filter(
   (r) => r.value === null || r.value <= 96_000,
 );
@@ -34,13 +36,15 @@ export class SettingsConvertComponent implements OnInit {
   protected readonly convert = inject(ConvertService);
   private readonly ui = inject(UiService);
 
-  /** Editable copy of the stored prefs; every edit persists immediately. */
+  /**
+  Editable copy of the stored prefs; every edit persists immediately.
+  */
   protected readonly draft = signal<ConvertPrefs>(DEFAULT_CONVERT_PREFS);
   /**
-   * False until the stored prefs have been read. The form is disabled
-   * meanwhile: an edit made against the defaults would be saved as the
-   * whole blob and silently replace everything the user had set.
-   */
+  False until the stored prefs have been read. The form is disabled
+  meanwhile: an edit made against the defaults would be saved as the
+  whole blob and silently replace everything the user had set.
+  */
   protected readonly loaded = signal(false);
 
   protected readonly codecs: readonly Choice<M4aCodec>[] = [
@@ -58,7 +62,9 @@ export class SettingsConvertComponent implements OnInit {
     { value: 32, label: '32-bit' },
   ] as const;
 
-  /** ALAC has no 32-bit mode, so its depth list stops at 24. */
+  /**
+  ALAC has no 32-bit mode, so its depth list stops at 24.
+  */
   protected readonly alacDepths: readonly Choice<number | null>[] = [
     { value: null, label: 'Same as source' },
     { value: 16, label: '16-bit' },
@@ -86,12 +92,12 @@ export class SettingsConvertComponent implements OnInit {
   }
 
   /**
-   * Apply a patch to the draft and persist it. The backend clamps the
-   * values and returns what it stored, so the draft re-seeds from this
-   * call's own reply — an out-of-range number typed into a box snaps
-   * back visibly. A failed save rolls the draft back, so the form never
-   * claims a setting the backend does not have.
-   */
+  Apply a patch to the draft and persist it. The backend clamps the
+  values and returns what it stored, so the draft re-seeds from this
+  call's own reply — an out-of-range number typed into a box snaps
+  back visibly. A failed save rolls the draft back, so the form never
+  claims a setting the backend does not have.
+  */
   protected async patch(change: Partial<ConvertPrefs>): Promise<void> {
     const before = this.draft();
     const next = { ...before, ...change };

@@ -9,7 +9,9 @@ const css = readFileSync('src/styles.css', 'utf8');
 
 const ruleBody = (selector: RegExp): string => selector.exec(css)?.[1] ?? '';
 
-/** Matches a declaration without letting `-webkit-user-select` satisfy it. */
+/**
+Matches a declaration without letting `-webkit-user-select` satisfy it.
+*/
 const declares = (body: string, property: string, value: string): boolean =>
   new RegExp(String.raw`(?<![-\w])${property}:\s*${value}`).test(body);
 

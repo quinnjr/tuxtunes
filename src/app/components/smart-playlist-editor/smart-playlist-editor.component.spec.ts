@@ -30,7 +30,9 @@ interface EditorInternals {
   close(): void;
 }
 
-/** Pull the leaf rows out of `rows()`, in display order. */
+/**
+Pull the leaf rows out of `rows()`, in display order.
+*/
 function leaves(rows: EditorRow[]): LeafCondition[] {
   return rows.flatMap((r) => ('leaf' in r ? [r.leaf] : []));
 }
@@ -71,8 +73,7 @@ describe('SmartPlaylistEditorComponent', () => {
 
   it('opens blank for a new playlist and previews the rule after a debounce', async () => {
     const { fixture, cmp, ui, stub } = setup(async (cmd) => {
-      if (cmd === 'preview_smart_rule') return 42;
-      return defaultInvoke(cmd);
+      return cmd === 'preview_smart_rule' ? 42 : defaultInvoke(cmd);
     });
     ui.smartEditor.set({ playlistId: null });
     fixture.detectChanges();
@@ -166,8 +167,7 @@ describe('SmartPlaylistEditorComponent', () => {
       },
     };
     const { fixture, cmp, ui, stub } = setup(async (cmd) => {
-      if (cmd === 'get_smart_playlist_rule') return stored;
-      return defaultInvoke(cmd);
+      return cmd === 'get_smart_playlist_rule' ? stored : defaultInvoke(cmd);
     });
     ui.smartEditor.set({ playlistId: 11 });
     fixture.detectChanges();
@@ -199,8 +199,7 @@ describe('SmartPlaylistEditorComponent', () => {
       root: { match_all: true, children: [leafX, group, leafY] },
     };
     const { fixture, cmp, ui } = setup(async (cmd) => {
-      if (cmd === 'get_smart_playlist_rule') return stored;
-      return defaultInvoke(cmd);
+      return cmd === 'get_smart_playlist_rule' ? stored : defaultInvoke(cmd);
     });
     ui.smartEditor.set({ playlistId: 12 });
     fixture.detectChanges();
@@ -260,9 +259,9 @@ describe('SmartPlaylistEditorComponent', () => {
   });
 
   it('save() on an existing playlist updates rule + name; a failure keeps the sheet open', async () => {
-    let fail = true;
+    let isFail = true;
     const { fixture, cmp, ui, stub } = setup(async (cmd) => {
-      if (cmd === 'update_smart_playlist' && fail) throw new Error('bad rule');
+      if (cmd === 'update_smart_playlist' && isFail) throw new Error('bad rule');
       return defaultInvoke(cmd);
     });
     ui.smartEditor.set({ playlistId: 5 });
@@ -272,7 +271,7 @@ describe('SmartPlaylistEditorComponent', () => {
     await cmp.save();
     expect(ui.smartEditor()).toEqual({ playlistId: 5 });
     expect(ui.lastError()).toBe('bad rule');
-    fail = false;
+    isFail = false;
     await cmp.save();
     expect(stub.invoke).toHaveBeenCalledWith('rename_playlist', { playlistId: 5, name: 'Renamed' });
     expect(ui.smartEditor()).toBeNull();
@@ -292,10 +291,10 @@ describe('SmartPlaylistEditorComponent', () => {
   });
 
   it('a rejected rule load reports an error, blocks save and offers a working retry', async () => {
-    let fail = true;
+    let isFail = true;
     const { fixture, cmp, ui, stub } = setup(async (cmd) => {
       if (cmd === 'get_smart_playlist_rule') {
-        if (fail) throw new Error('disk error');
+        if (isFail) throw new Error('disk error');
         return defaultRule();
       }
       return defaultInvoke(cmd);
@@ -311,7 +310,7 @@ describe('SmartPlaylistEditorComponent', () => {
     const calledCommands = stub.invoke.mock.calls.map((c) => c[0] as string);
     expect(calledCommands).not.toContain('update_smart_playlist');
 
-    fail = false;
+    isFail = false;
     cmp.retryLoad();
     await settle(fixture);
     expect(cmp.loadFailed()).toBe(false);
@@ -321,8 +320,7 @@ describe('SmartPlaylistEditorComponent', () => {
 
   it('a non-smart / unknown playlist id (null rule, no rejection) still falls back to a default rule', async () => {
     const { fixture, cmp, ui } = setup(async (cmd) => {
-      if (cmd === 'get_smart_playlist_rule') return null;
-      return defaultInvoke(cmd);
+      return cmd === 'get_smart_playlist_rule' ? null : defaultInvoke(cmd);
     });
     ui.smartEditor.set({ playlistId: 21 });
     fixture.detectChanges();

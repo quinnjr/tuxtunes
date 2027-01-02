@@ -19,33 +19,33 @@ const FOCUSABLE = [
 ].join(',');
 
 /**
- * Shared semantics for the app's sheet and popover surfaces: marks the
- * host as a dialog, keeps Tab focus inside until it closes, and emits
- * `appModalSheetEscape` on Escape.
- *
- * By default it is modal: `aria-modal="true"` tells assistive tech the
- * rest of the page is unavailable, and the app shell is made `inert`
- * while any modal is open (see `app.html`). Pass `[appModalSheetModal]="false"`
- * for an anchored popover (the column picker) that keeps the dialog role
- * and focus trap without claiming modality.
- *
- * Applied to the panel itself (the element carrying `mac-sheet`), so the
- * host is what `aria-modal` refers to. Give it `aria-labelledby` pointing
- * at the heading.
- *
- * Usage:
- * ```html
- * <div class="mac-sheet ..." appModalSheet aria-labelledby="sheet-title"
- *      (appModalSheetEscape)="hide()"> ... </div>
- * ```
- *
- * Self-contained on purpose: it does not require the consuming
- * component to import CDK's A11yModule, and it restores focus to the
- * element that opened the sheet on destroy, so closing returns the user
- * to the control they came from. Escape is scoped to the host rather
- * than bound on document, so one sheet cannot steal the key from
- * another surface legitimately on top of it.
- */
+Shared semantics for the app's sheet and popover surfaces: marks the
+host as a dialog, keeps Tab focus inside until it closes, and emits
+`appModalSheetEscape` on Escape.
+
+By default it is modal: `aria-modal="true"` tells assistive tech the
+rest of the page is unavailable, and the app shell is made `inert`
+while any modal is open (see `app.html`). Pass `[appModalSheetModal]="false"`
+for an anchored popover (the column picker) that keeps the dialog role
+and focus trap without claiming modality.
+
+Applied to the panel itself (the element carrying `mac-sheet`), so the
+host is what `aria-modal` refers to. Give it `aria-labelledby` pointing
+at the heading.
+
+Usage:
+```html
+<div class="mac-sheet ..." appModalSheet aria-labelledby="sheet-title"
+     (appModalSheetEscape)="hide()"> ... </div>
+```
+
+Self-contained on purpose: it does not require the consuming
+component to import CDK's A11yModule, and it restores focus to the
+element that opened the sheet on destroy, so closing returns the user
+to the control they came from. Escape is scoped to the host rather
+than bound on document, so one sheet cannot steal the key from
+another surface legitimately on top of it.
+*/
 @Directive({
   selector: '[appModalSheet]',
   host: {
@@ -58,11 +58,15 @@ const FOCUSABLE = [
 export class ModalSheetDirective implements OnInit, OnDestroy {
   readonly appModalSheetEscape = output<void>();
 
-  /** False for non-modal popovers; see the class doc. */
+  /**
+  False for non-modal popovers; see the class doc.
+  */
   readonly modal = input(true, { alias: 'appModalSheetModal', transform: booleanAttribute });
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  /** Element focused when the sheet opened; refocused on destroy. */
+  /**
+  Element focused when the sheet opened; refocused on destroy.
+  */
   previouslyFocused: HTMLElement | null = null;
 
   ngOnInit(): void {
@@ -90,8 +94,12 @@ export class ModalSheetDirective implements OnInit, OnDestroy {
     const previous = this.previouslyFocused;
     queueMicrotask(() => {
       const doc = this.host.nativeElement.ownerDocument;
-      if (doc.activeElement !== doc.body) return;
-      if (previous === null || !previous.isConnected || previous.closest('[inert]') !== null) {
+      if (
+        doc.activeElement !== doc.body ||
+        previous === null ||
+        !previous.isConnected ||
+        previous.closest('[inert]') !== null
+      ) {
         return;
       }
       previous.focus();

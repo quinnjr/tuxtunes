@@ -99,7 +99,7 @@ function byTestId<T extends HTMLElement>(
   fixture: { nativeElement: HTMLElement },
   id: string,
 ): T | null {
-  return fixture.nativeElement.querySelector<T>(`[data-testid="${id}"]`);
+  return fixture.nativeElement.querySelector<T>(`[data-testid="${CSS.escape(id)}"]`);
 }
 
 describe('DeviceDetailComponent', () => {

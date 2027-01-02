@@ -6,10 +6,10 @@ import { UiService } from '../../services/ui.service';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * "Oct 3, 2026" from a MusicBrainz date, which may stop at the month
- * ("Oct 2026") or the year. Parsed by hand: `new Date('2026-10-03')`
- * is UTC midnight, which renders as the 2nd west of Greenwich.
- */
+"Oct 3, 2026" from a MusicBrainz date, which may stop at the month
+("Oct 2026") or the year. Parsed by hand: `new Date('2026-10-03')`
+is UTC midnight, which renders as the 2nd west of Greenwich.
+*/
 export function formatReleaseDate(date: string): string {
   const [y, m, d] = date.split('-').map((p) => Number.parseInt(p, 10));
   const month = m !== undefined && m >= 1 && m <= 12 ? MONTHS[m - 1] : null;
@@ -17,7 +17,9 @@ export function formatReleaseDate(date: string): string {
   return d === undefined || Number.isNaN(d) ? `${month} ${y}` : `${month} ${d}, ${y}`;
 }
 
-/** "just now", "5 minutes ago", "3 hours ago", "2 days ago". */
+/**
+"just now", "5 minutes ago", "3 hours ago", "2 days ago".
+*/
 export function formatCheckedAgo(at: Date, now: Date = new Date()): string {
   const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);
   if (minutes < 1) return 'just now';
@@ -39,10 +41,10 @@ export class NewReleasesViewComponent implements OnInit {
   private readonly ui = inject(UiService);
 
   /**
-   * Cover URLs that failed to load; their cards show the placeholder.
-   * Keyed by URL, not release, so a card whose Cover Art Archive image
-   * 404'd shows a Qobuz cover a later check finds.
-   */
+  Cover URLs that failed to load; their cards show the placeholder.
+  Keyed by URL, not release, so a card whose Cover Art Archive image
+  404'd shows a Qobuz cover a later check finds.
+  */
   protected readonly brokenCovers = signal<ReadonlySet<string>>(new Set());
 
   protected readonly kind = releaseKind;

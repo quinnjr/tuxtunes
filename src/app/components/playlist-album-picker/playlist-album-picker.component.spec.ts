@@ -70,10 +70,10 @@ interface Internals {
 }
 
 /**
- * `beforeRender` runs after the services exist but before the first
- * change detection: the in-view directive fires synchronously without
- * an IntersectionObserver, so artwork spies must be in place by then.
- */
+`beforeRender` runs after the services exist but before the first
+change detection: the in-view directive fires synchronously without
+an IntersectionObserver, so artwork spies must be in place by then.
+*/
 function setup(rows: TrackRow[], beforeRender: (library: LibraryService) => void = () => {}) {
   const stub = tauriStub();
   TestBed.configureTestingModule({
@@ -465,7 +465,7 @@ describe('PlaylistAlbumPickerComponent', () => {
     ]);
     fixture.detectChanges();
     const rows = [...el.querySelectorAll('[data-tracks-for] li')].map((li) =>
-      li.textContent?.replace(/\s+/g, ' ').trim(),
+      li.textContent?.replaceAll(/\s+/g, ' ').trim(),
     );
     expect(rows[0]).toContain('1 First');
     expect(rows[1]).toContain('2 Second');

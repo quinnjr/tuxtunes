@@ -587,8 +587,7 @@ describe('SidebarComponent devices section', () => {
     const { fixture, cmp, ui, stub } = setup();
     await settle(fixture);
     stub.invoke.mockImplementation(async (cmd: string) => {
-      if (cmd === 'pick_and_add_device') return null;
-      return [];
+      return cmd === 'pick_and_add_device' ? null : [];
     });
 
     cmp.addDevice();

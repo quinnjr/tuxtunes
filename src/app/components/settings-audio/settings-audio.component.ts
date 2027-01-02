@@ -44,11 +44,11 @@ export class SettingsAudioComponent implements OnInit {
   }
 
   /**
-   * Load both the device list and the persisted prefs in parallel.
-   * The two are independent — devices come from libmpv's enumeration,
-   * prefs come from the SQLite store — so concurrent fetch keeps the
-   * settings tab snappy.
-   */
+  Load both the device list and the persisted prefs in parallel.
+  The two are independent — devices come from libmpv's enumeration,
+  prefs come from the SQLite store — so concurrent fetch keeps the
+  settings tab snappy.
+  */
   protected async refresh(): Promise<void> {
     const [list, prefs] = await Promise.all([
       this.tauri.invoke<AudioDevice[]>('list_audio_devices'),
@@ -69,9 +69,9 @@ export class SettingsAudioComponent implements OnInit {
   }
 
   protected async toggleExclusive(): Promise<void> {
-    const previous = this.exclusive();
-    this.exclusive.set(!previous);
-    if (this.selectedId() && !(await this.applyOrRollback())) this.exclusive.set(previous);
+    const isPrevious = this.exclusive();
+    this.exclusive.set(!isPrevious);
+    if (this.selectedId() && !(await this.applyOrRollback())) this.exclusive.set(isPrevious);
   }
 
   protected async setReplayGain(mode: ReplayGainMode): Promise<void> {
@@ -80,16 +80,18 @@ export class SettingsAudioComponent implements OnInit {
     if (this.selectedId() && !(await this.applyOrRollback())) this.replayGainMode.set(previous);
   }
 
-  /** `apply()` with the failure reported; true on success. */
+  /**
+  `apply()` with the failure reported; true on success.
+  */
   private async applyOrRollback(): Promise<boolean> {
     return (await this.ui.guard(this.apply())) !== null;
   }
 
   /**
-   * Push the current draft to the backend. The backend persists the
-   * three keys atomically — selected_device_id, exclusive, replaygain
-   * — so a partial update never produces an inconsistent state.
-   */
+  Push the current draft to the backend. The backend persists the
+  three keys atomically — selected_device_id, exclusive, replaygain
+  — so a partial update never produces an inconsistent state.
+  */
   private async apply(): Promise<void> {
     const id = this.selectedId();
     if (!id) return;

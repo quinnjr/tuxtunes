@@ -3,10 +3,10 @@ import { ModalSheetDirective } from '../../directives/modal-sheet.directive';
 import { UiService } from '../../services/ui.service';
 
 /**
- * Small modal for confirming actions that destroy more than what was
- * clicked (deleting a folder full of playlists). Driven by
- * `ui.confirm`.
- */
+Small modal for confirming actions that destroy more than what was
+clicked (deleting a folder full of playlists). Driven by
+`ui.confirm`.
+*/
 @Component({
   selector: 'app-confirm-dialog',
   imports: [ModalSheetDirective],

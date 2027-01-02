@@ -5,20 +5,24 @@ export type ColorMode = 'light' | 'dark' | 'system';
 const STORAGE_KEY = 'tuxtunes.theme';
 
 /**
- * Owns the color-mode preference (light / dark / system). The resolved
- * theme is written to `<html data-theme>` — styles.css swaps the
- * palette + color-scheme off that attribute — and the preference is
- * persisted to localStorage. "system" tracks the OS
- * `prefers-color-scheme` live; first run defaults to "system".
- */
+Owns the color-mode preference (light / dark / system). The resolved
+theme is written to `<html data-theme>` — styles.css swaps the
+palette + color-scheme off that attribute — and the preference is
+persisted to localStorage. "system" tracks the OS
+`prefers-color-scheme` live; first run defaults to "system".
+*/
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
   readonly mode = signal<ColorMode>(initialMode());
 
-  /** Whether the OS currently prefers dark; kept live via matchMedia. */
+  /**
+  Whether the OS currently prefers dark; kept live via matchMedia.
+  */
   readonly #systemDark = signal(prefersDark());
 
-  /** The actual theme applied to the document. */
+  /**
+  The actual theme applied to the document.
+  */
   readonly resolved = computed<'light' | 'dark'>(this.#computeResolved.bind(this));
 
   #computeResolved(): 'light' | 'dark' {
@@ -41,7 +45,9 @@ export class ThemeService {
       try {
         localStorage.setItem(STORAGE_KEY, this.mode());
       } catch {
-        /* best effort */
+        /*
+        best effort
+        */
       }
     });
   }
@@ -60,10 +66,11 @@ function initialMode(): ColorMode {
   try {
     saved = localStorage.getItem(STORAGE_KEY);
   } catch {
-    /* storage unavailable → default */
+    /*
+    storage unavailable → default
+    */
   }
-  if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
-  return 'system';
+  return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
 }
 
 function prefersDark(): boolean {

@@ -366,7 +366,7 @@ describe('ContextMenuComponent', () => {
       parent.focus();
       parent.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       fixture.detectChanges();
-      await new Promise((r) => setTimeout(r));
+      await new Promise((r) => setTimeout(r, 0));
       fixture.detectChanges();
       expect(parent.getAttribute('aria-expanded')).toBe('true');
       const child = el.querySelector<HTMLButtonElement>('[data-submenu] [role="menuitem"]')!;
@@ -396,7 +396,7 @@ describe('ContextMenuComponent', () => {
       parent.focus();
       parent.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       fixture.detectChanges();
-      await new Promise((r) => setTimeout(r));
+      await new Promise((r) => setTimeout(r, 0));
       fixture.detectChanges();
 
       const children = [

@@ -31,7 +31,7 @@ class MemoryStorage implements Storage {
   }
 
   setItem(key: string, value: string): void {
-    this.#store.set(key, String(value));
+    this.#store.set(key, value);
   }
 }
 

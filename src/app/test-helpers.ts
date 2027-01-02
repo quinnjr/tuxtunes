@@ -22,11 +22,11 @@ export interface TauriStub {
 }
 
 /**
- * Default invoke handler returning empty arrays for list-like commands
- * and undefined for everything else. Component ngOnInit hooks call
- * refreshTracks / refreshAlbums / etc. on mount, and those services
- * call `.map()` on the result; bare `undefined` would crash.
- */
+Default invoke handler returning empty arrays for list-like commands
+and undefined for everything else. Component ngOnInit hooks call
+refreshTracks / refreshAlbums / etc. on mount, and those services
+call `.map()` on the result; bare `undefined` would crash.
+*/
 export const defaultInvoke = async (cmd: string): Promise<unknown> => {
   if (
     cmd === 'list_tracks' ||
@@ -80,14 +80,14 @@ export interface TauriBridge {
 }
 
 /**
- * Install the webview bridge `@tauri-apps/api` reads at call time.
- *
- * Specs that render a component importing `convertFileSrc` directly used
- * `vi.mock('@tauri-apps/api/core')` for this, but module mocks share a
- * registry and can leak into `tauri.service.spec`, which deliberately drives
- * the real service and installs its own bridge. Stubbing the bridge keeps
- * those two approaches from racing.
- */
+Install the webview bridge `@tauri-apps/api` reads at call time.
+
+Specs that render a component importing `convertFileSrc` directly used
+`vi.mock('@tauri-apps/api/core')` for this, but module mocks share a
+registry and can leak into `tauri.service.spec`, which deliberately drives
+the real service and installs its own bridge. Stubbing the bridge keeps
+those two approaches from racing.
+*/
 export function installTauriBridge(
   convertFileSrc: (path: string) => string = (path) => `asset://${path}`,
 ): TauriBridge {
@@ -124,7 +124,9 @@ export function tauriStub(
   return { invoke, listen, emit };
 }
 
-/** Provider list to feed TestBed.configureTestingModule for components. */
+/**
+Provider list to feed TestBed.configureTestingModule for components.
+*/
 export function appProviders(stub: TauriStub): Provider[] {
   return [
     { provide: TauriService, useValue: stub },

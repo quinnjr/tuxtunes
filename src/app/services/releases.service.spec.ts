@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReleasesService, releaseKind } from './releases.service';
 import { TauriService } from './tauri.service';
 
-type Listener = (payload: unknown) => void;
-
 const card = {
   id: 'rg1',
   title: 'Moon',
@@ -31,6 +29,7 @@ const feed = (over: Record<string, unknown> = {}) => ({
 });
 
 function build(invokeImpl: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>) {
+  type Listener = (payload: unknown) => void;
   const listeners = new Map<string, Listener[]>();
   const invoke = vi.fn(invokeImpl as never);
   const stubTauri = {

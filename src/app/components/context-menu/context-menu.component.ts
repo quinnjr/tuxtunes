@@ -25,16 +25,18 @@ import { ContextMenuItem, ContextMenuService } from '../../services/context-menu
 export class ContextMenuComponent {
   protected readonly ctx = inject(ContextMenuService);
 
-  /** ESC dismisses. Click anywhere else also dismisses (handled in template). */
+  /**
+  ESC dismisses. Click anywhere else also dismisses (handled in template).
+  */
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.ctx.hide();
   }
 
   /**
-   * Right-click on the backdrop should also dismiss — without this the
-   * native browser menu would fire and the app menu would stay open.
-   */
+  Right-click on the backdrop should also dismiss — without this the
+  native browser menu would fire and the app menu would stay open.
+  */
   @HostListener('document:contextmenu', ['$event'])
   onContext(event: MouseEvent): void {
     if (this.ctx.open() === null) return;
@@ -47,17 +49,21 @@ export class ContextMenuComponent {
     this.ctx.hide();
   }
 
-  /** Index (into the open menu's items) of the expanded submenu. */
+  /**
+  Index (into the open menu's items) of the expanded submenu.
+  */
   protected readonly submenuIndex = signal<number | null>(null);
 
   /**
-   * The menu element, focused on open. A context menu is keyboard-first:
-   * without this the arrows would have nothing to move from and the menu
-   * would be mouse-only despite `role="menu"`.
-   */
+  The menu element, focused on open. A context menu is keyboard-first:
+  without this the arrows would have nothing to move from and the menu
+  would be mouse-only despite `role="menu"`.
+  */
   private readonly menuEl = viewChild<ElementRef<HTMLElement>>('menu');
 
-  /** Pending grace-delay close of the flyout (hover intent). */
+  /**
+  Pending grace-delay close of the flyout (hover intent).
+  */
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
   private static readonly SUBMENU_CLOSE_DELAY_MS = 300;
 
@@ -71,7 +77,7 @@ export class ContextMenuComponent {
       if (open !== null) {
         // Move focus to the first item once the menu is in the DOM (APG:
         // a menu opens with focus on its first item).
-        setTimeout(() => this.firstItem()?.focus());
+        setTimeout(() => this.firstItem()?.focus(), 0);
       }
     });
   }
@@ -89,28 +95,28 @@ export class ContextMenuComponent {
   }
 
   /**
-   * True when any item in the list is checkable — only then does the
-   * menu reserve a checkmark gutter, so plain menus don't indent.
-   */
+  True when any item in the list is checkable — only then does the
+  menu reserve a checkmark gutter, so plain menus don't indent.
+  */
   protected hasChecks(items: ContextMenuItem[]): boolean {
     return items.some((i) => i.checked !== undefined);
   }
 
   /**
-   * Whether the flyout should open to the left: near the right viewport
-   * edge there is no room for menu (≈200px) + flyout (≈180px).
-   */
+  Whether the flyout should open to the left: near the right viewport
+  edge there is no room for menu (≈200px) + flyout (≈180px).
+  */
   protected flyoutFlipped(x: number): boolean {
     return x > window.innerWidth - 400;
   }
 
   /**
-   * Hovering a top-level item opens its submenu immediately, but a
-   * childless sibling only *schedules* the close — the natural diagonal
-   * move toward a flyout entry brushes siblings, and an instant close
-   * would slam the flyout shut mid-gesture. Re-entering the flyout (or
-   * the parent) cancels the pending close.
-   */
+  Hovering a top-level item opens its submenu immediately, but a
+  childless sibling only *schedules* the close — the natural diagonal
+  move toward a flyout entry brushes siblings, and an instant close
+  would slam the flyout shut mid-gesture. Re-entering the flyout (or
+  the parent) cancels the pending close.
+  */
   protected onItemEnter(index: number, item: ContextMenuItem): void {
     // A disabled entry must not react at all — no flyout, no close
     // scheduling. (It stays focusable so AT can announce it — see the
@@ -133,10 +139,12 @@ export class ContextMenuComponent {
   }
 
   private cancelPendingClose(): void {
-    if (this.closeTimer !== null) {
-      clearTimeout(this.closeTimer);
-      this.closeTimer = null;
+    if (this.closeTimer === null) {
+      return;
     }
+
+    clearTimeout(this.closeTimer);
+    this.closeTimer = null;
   }
 
   protected async onItemClick(index: number, item: ContextMenuItem): Promise<void> {
@@ -160,17 +168,17 @@ export class ContextMenuComponent {
   }
 
   /**
-   * Menu-model keys beyond the roving Up/Down. On a top-level item,
-   * ArrowRight opens its flyout and moves focus to its first item; Enter
-   * or Space on a parent does the same. Inside a flyout, ArrowLeft closes
-   * it and returns focus to the parent. ArrowLeft on a top-level item is
-   * left alone (nothing to close).
-   */
+  Menu-model keys beyond the roving Up/Down. On a top-level item,
+  ArrowRight opens its flyout and moves focus to its first item; Enter
+  or Space on a parent does the same. Inside a flyout, ArrowLeft closes
+  it and returns focus to the parent. ArrowLeft on a top-level item is
+  left alone (nothing to close).
+  */
   protected onMenuKeydown(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
-    const inSubmenu = target?.closest('[data-submenu]') !== null && target !== null;
+    const isInSubmenu = target?.closest('[data-submenu]') !== null && target !== null;
 
-    if (inSubmenu) {
+    if (isInSubmenu) {
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         this.closeSubmenuAndRefocusParent();
@@ -184,10 +192,10 @@ export class ContextMenuComponent {
     // click and hover paths guard this; the key path must too.
     if (item.disabled) return;
 
-    const opensSubmenu =
+    const isOpensSubmenu =
       this.hasChildren(item) &&
       (event.key === 'ArrowRight' || event.key === 'Enter' || event.key === ' ');
-    if (opensSubmenu) {
+    if (isOpensSubmenu) {
       event.preventDefault();
       this.openSubmenu(this.indexOf(item));
       return;
@@ -199,7 +207,9 @@ export class ContextMenuComponent {
     }
   }
 
-  /** Expand item `index`'s flyout and move focus into it. */
+  /**
+  Expand item `index`'s flyout and move focus into it.
+  */
   private openSubmenu(index: number): void {
     this.cancelPendingClose();
     this.submenuIndex.set(index);
@@ -208,17 +218,19 @@ export class ContextMenuComponent {
       this.menuEl()
         ?.nativeElement.querySelector<HTMLElement>('[data-submenu] [role^="menuitem"]')
         ?.focus();
-    });
+    }, 0);
   }
 
-  /** Collapse the open flyout and put focus back on its parent item. */
+  /**
+  Collapse the open flyout and put focus back on its parent item.
+  */
   private closeSubmenuAndRefocusParent(): void {
     const index = this.submenuIndex();
     this.cancelPendingClose();
     this.submenuIndex.set(null);
     if (index === null) return;
     const parent = this.menuEl()?.nativeElement.querySelector<HTMLElement>(
-      `[data-item-index="${index}"]`,
+      `[data-item-index="${CSS.escape(index)}"]`,
     );
     parent?.focus();
   }
@@ -227,7 +239,7 @@ export class ContextMenuComponent {
     const state = this.ctx.open();
     if (state === null) return null;
     const target = event.target as HTMLElement | null;
-    const index = Number(target?.getAttribute('data-item-index') ?? Number.NaN);
+    const index = Number(target?.getAttribute('data-item-index') ?? NaN);
     return Number.isNaN(index) ? null : (state.items[index] ?? null);
   }
 

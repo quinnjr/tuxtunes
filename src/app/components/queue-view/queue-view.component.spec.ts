@@ -131,7 +131,7 @@ describe('QueueViewComponent', () => {
     playback.enqueueAll([track({ id: 1, title: 'A' }), track({ id: 2, title: 'B' })]);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelectorAll<HTMLButtonElement>('[aria-label="Move up"]')[0].disabled).toBe(true);
+    expect(el.querySelector<HTMLButtonElement>('[aria-label="Move up"]').disabled).toBe(true);
     expect(el.querySelectorAll<HTMLButtonElement>('[aria-label="Move down"]')[1].disabled).toBe(
       true,
     );

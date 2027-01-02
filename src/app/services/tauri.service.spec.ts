@@ -2,22 +2,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TauriService } from './tauri.service';
 
 /**
- * These tests drive the *real* `@tauri-apps/api` by installing the
- * `__TAURI_INTERNALS__` bridge the webview normally provides.
- *
- * An earlier version mocked the two API modules with `vi.mock`, which
- * failed intermittently (roughly 1 run in 6 under CPU contention): when
- * the hoisted factory did not take effect, the real module loaded and
- * hit an undefined `window.__TAURI_INTERNALS__`. Stubbing the bridge
- * has no module-resolution dependency, so it cannot race — and it
- * covers more, since the genuine `invoke` and `listen` now run.
- */
+These tests drive the *real* `@tauri-apps/api` by installing the
+`__TAURI_INTERNALS__` bridge the webview normally provides.
+
+An earlier version mocked the two API modules with `vi.mock`, which
+failed intermittently (roughly 1 run in 6 under CPU contention): when
+the hoisted factory did not take effect, the real module loaded and
+hit an undefined `window.__TAURI_INTERNALS__`. Stubbing the bridge
+has no module-resolution dependency, so it cannot race — and it
+covers more, since the genuine `invoke` and `listen` now run.
+*/
 interface Internals {
   invoke: ReturnType<typeof vi.fn>;
   transformCallback: ReturnType<typeof vi.fn>;
 }
 
-/** The event plugin keeps its own bridge for listener bookkeeping. */
+/**
+The event plugin keeps its own bridge for listener bookkeeping.
+*/
 interface EventInternals {
   unregisterListener: ReturnType<typeof vi.fn>;
 }
@@ -27,7 +29,9 @@ interface GlobalWithTauri {
   __TAURI_EVENT_PLUGIN_INTERNALS__?: EventInternals;
 }
 
-/** Callbacks registered through `transformCallback`, keyed by id. */
+/**
+Callbacks registered through `transformCallback`, keyed by id.
+*/
 let callbacks: Map<number, (payload: unknown) => void>;
 let internals: Internals;
 let eventInternals: EventInternals;

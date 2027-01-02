@@ -3,10 +3,10 @@ import { ConvertService } from '../../services/convert.service';
 import { UiService } from '../../services/ui.service';
 
 /**
- * "Converting 2 of 4 · 63%" plus a Cancel button, shown only while a
- * batch is in flight. Rendered in the status bar (always visible) and
- * on the conversion settings page; the host sets text size and layout.
- */
+"Converting 2 of 4 · 63%" plus a Cancel button, shown only while a
+batch is in flight. Rendered in the status bar (always visible) and
+on the conversion settings page; the host sets text size and layout.
+*/
 @Component({
   selector: 'app-convert-activity',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -27,7 +27,9 @@ export class ConvertActivityComponent {
   protected readonly convert = inject(ConvertService);
   private readonly ui = inject(UiService);
 
-  /** Name the track being converted; the status bar has no room for it. */
+  /**
+  Name the track being converted; the status bar has no room for it.
+  */
   readonly showTitle = input(false);
 
   protected readonly label = computed(this.#computeLabel.bind(this));

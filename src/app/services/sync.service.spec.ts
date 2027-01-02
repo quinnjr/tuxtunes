@@ -4,11 +4,10 @@ import type { ConflictRules } from '../models/sync';
 import { SyncService } from './sync.service';
 import { TauriService } from './tauri.service';
 
-type Listener = (payload: unknown) => void;
-
 function build(
   invokeImpl: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> = async () => {},
 ) {
+  type Listener = (payload: unknown) => void;
   const listeners = new Map<string, Listener[]>();
   const invoke = vi.fn(invokeImpl as never);
   const stubTauri = {

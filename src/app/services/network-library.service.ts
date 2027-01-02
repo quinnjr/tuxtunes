@@ -3,10 +3,14 @@ import { type UnlistenFn } from '@tauri-apps/api/event';
 import { AddFolderSummary, LibraryService } from './library.service';
 import { TauriService } from './tauri.service';
 
-/** Whether a network library's share can be reached right now. */
+/**
+Whether a network library's share can be reached right now.
+*/
 export type NetworkAvailability = 'online' | 'offline' | 'not_responding';
 
-/** A folder on a mounted NAS share whose tracks play in place. */
+/**
+A folder on a mounted NAS share whose tracks play in place.
+*/
 export interface NetworkLibrary {
   name: string;
   root: string;
@@ -15,16 +19,18 @@ export interface NetworkLibrary {
 }
 
 /**
- * Outcome line of the last add, rescan or remove. `root` is the library
- * it belongs to, or null for the add form (whose library may not exist).
- */
+Outcome line of the last add, rescan or remove. `root` is the library
+it belongs to, or null for the add form (whose library may not exist).
+*/
 export interface NetworkOutcome {
   root: string | null;
   text: string;
   error: boolean;
 }
 
-/** How far an add or rescan has got (`network:scan-progress`). */
+/**
+How far an add or rescan has got (`network:scan-progress`).
+*/
 export interface ScanProgress {
   root: string;
   current: number;
@@ -32,20 +38,26 @@ export interface ScanProgress {
 }
 
 /**
- * Network libraries: folders on a mounted NAS share (SMB, NFS, a drive
- * letter or UNC path) that TuxTunes scans and plays without copying.
- */
+Network libraries: folders on a mounted NAS share (SMB, NFS, a drive
+letter or UNC path) that TuxTunes scans and plays without copying.
+*/
 @Injectable({ providedIn: 'root' })
 export class NetworkLibraryService implements OnDestroy {
   private readonly tauri = inject(TauriService);
   private readonly library = inject(LibraryService);
 
   readonly libraries = signal<NetworkLibrary[]>([]);
-  /** Root of the library being added or rescanned, while it runs. */
+  /**
+  Root of the library being added or rescanned, while it runs.
+  */
   readonly scanning = signal<string | null>(null);
-  /** Progress of the running scan, once the share has been walked. */
+  /**
+  Progress of the running scan, once the share has been walked.
+  */
   readonly scanProgress = signal<ScanProgress | null>(null);
-  /** Result of the last action, shown by the settings tab. */
+  /**
+  Result of the last action, shown by the settings tab.
+  */
   readonly outcome = signal<NetworkOutcome | null>(null);
 
   private readonly unlisteners: UnlistenFn[] = [];
@@ -74,26 +86,34 @@ export class NetworkLibraryService implements OnDestroy {
     this.unlisteners.push(off);
   }
 
-  /** Re-read the list and re-probe every share. */
+  /**
+  Re-read the list and re-probe every share.
+  */
   async refresh(): Promise<void> {
     this.libraries.set(await this.tauri.invoke<NetworkLibrary[]>('list_network_libraries'));
   }
 
-  /** Register `root` and scan it in place. */
+  /**
+  Register `root` and scan it in place.
+  */
   async add(root: string, name: string | null): Promise<AddFolderSummary> {
     return this.scan(root, () =>
       this.tauri.invoke<AddFolderSummary>('add_network_library', { root, name }),
     );
   }
 
-  /** Pick up files added on the share since the last scan. */
+  /**
+  Pick up files added on the share since the last scan.
+  */
   async rescan(root: string): Promise<AddFolderSummary> {
     return this.scan(root, () =>
       this.tauri.invoke<AddFolderSummary>('rescan_network_library', { root }),
     );
   }
 
-  /** Unregister a library; its tracks stay in the library. */
+  /**
+  Unregister a library; its tracks stay in the library.
+  */
   async remove(root: string): Promise<void> {
     await this.tauri.invoke<void>('remove_network_library', { root });
     await this.refresh();

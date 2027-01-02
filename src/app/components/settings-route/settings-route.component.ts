@@ -53,9 +53,13 @@ export class SettingsRouteComponent implements OnDestroy {
     { id: 'about', label: 'About' },
   ] as const;
 
-  /** Inline status for the verify-library long-running task. */
+  /**
+  Inline status for the verify-library long-running task.
+  */
   protected readonly verifyState = signal<'idle' | 'running' | 'done' | 'error'>('idle');
-  /** Set alongside a 'error' verifyState; the message shown near the verify button. */
+  /**
+  Set alongside a 'error' verifyState; the message shown near the verify button.
+  */
   protected readonly verifyError = signal<string | null>(null);
 
   private readonly unlisteners: UnlistenFn[] = [];
@@ -113,7 +117,9 @@ export class SettingsRouteComponent implements OnDestroy {
     this.tab.set(t);
   }
 
-  /** Close the sheet; also the Escape target. */
+  /**
+  Close the sheet; also the Escape target.
+  */
   protected close(): void {
     this.ui.settingsOpen.set(false);
   }
@@ -137,10 +143,10 @@ export class SettingsRouteComponent implements OnDestroy {
   }
 
   /**
-   * Kick off the verify walk and refresh stats once it's done. The
-   * backend command returns immediately (it spawns a background task);
-   * we listen for completion via library stats settling.
-   */
+  Kick off the verify walk and refresh stats once it's done. The
+  backend command returns immediately (it spawns a background task);
+  we listen for completion via library stats settling.
+  */
   protected async verify(): Promise<void> {
     this.verifyState.set('running');
     this.verifyError.set(null);

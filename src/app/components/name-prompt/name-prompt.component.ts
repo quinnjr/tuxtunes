@@ -12,10 +12,10 @@ import { ModalSheetDirective } from '../../directives/modal-sheet.directive';
 import { UiService } from '../../services/ui.service';
 
 /**
- * Small modal that asks for a single name — the in-app replacement for
- * `window.prompt` used by "New Playlist…" and "Rename…". Driven by
- * `ui.namePrompt`.
- */
+Small modal that asks for a single name — the in-app replacement for
+`window.prompt` used by "New Playlist…" and "Rename…". Driven by
+`ui.namePrompt`.
+*/
 @Component({
   selector: 'app-name-prompt',
   imports: [ModalSheetDirective],
@@ -42,7 +42,7 @@ export class NamePromptComponent {
           const el = this.input()?.nativeElement;
           el?.focus();
           el?.select();
-        });
+        }, 0);
       }
     });
   }
@@ -53,19 +53,19 @@ export class NamePromptComponent {
   }
 
   /**
-   * Keep keystrokes out of the app's global single-key shortcuts (the
-   * Now Playing 'q' toggle and friends) while the dialog is up. Escape
-   * still bubbles — the dialog's own dismiss listener is document-level.
-   */
+  Keep keystrokes out of the app's global single-key shortcuts (the
+  Now Playing 'q' toggle and friends) while the dialog is up. Escape
+  still bubbles — the dialog's own dismiss listener is document-level.
+  */
   protected onKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Escape') event.stopPropagation();
   }
 
   /**
-   * A click on dialog padding would move focus to the body, where a
-   * following keystroke hits global shortcuts instead of the field.
-   * Swallow non-interactive mousedowns so the input keeps focus.
-   */
+  A click on dialog padding would move focus to the body, where a
+  following keystroke hits global shortcuts instead of the field.
+  Swallow non-interactive mousedowns so the input keeps focus.
+  */
   protected onMousedown(event: MouseEvent): void {
     const target = event.target as HTMLElement | null;
     if (target?.closest('input, button')) return;

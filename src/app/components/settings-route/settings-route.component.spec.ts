@@ -129,8 +129,7 @@ describe('SettingsRouteComponent', () => {
 
     it('transitions running → done and refreshes stats', async () => {
       const { cmp, library } = setup(async (cmd) => {
-        if (cmd === 'verify_library') return undefined;
-        return defaultInvoke(cmd);
+        return cmd === 'verify_library' ? undefined : defaultInvoke(cmd);
       });
       const refresh = vi.spyOn(library, 'refreshStats').mockResolvedValue();
       const promise = cmp.verify();
@@ -155,8 +154,7 @@ describe('SettingsRouteComponent', () => {
 
     it('sets error state and message on fs:verify-failed event', async () => {
       const { cmp, stub } = setup(async (cmd) => {
-        if (cmd === 'verify_library') return undefined;
-        return defaultInvoke(cmd);
+        return cmd === 'verify_library' ? undefined : defaultInvoke(cmd);
       });
       const promise = cmp.verify();
       await promise;
@@ -168,8 +166,7 @@ describe('SettingsRouteComponent', () => {
 
     it('does not clobber an error state set by fs:verify-failed once the settle timer fires', async () => {
       const { cmp, library, stub } = setup(async (cmd) => {
-        if (cmd === 'verify_library') return undefined;
-        return defaultInvoke(cmd);
+        return cmd === 'verify_library' ? undefined : defaultInvoke(cmd);
       });
       const refresh = vi.spyOn(library, 'refreshStats').mockResolvedValue();
       const promise = cmp.verify();

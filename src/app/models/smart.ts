@@ -1,8 +1,8 @@
 /**
- * Mirror of `src-tauri/src/db/smart.rs`. Serialised as-is to the
- * `create_smart_playlist` / `update_smart_playlist` / `preview_smart_rule`
- * commands (serde: snake_case enums, untagged `Value`/`Condition`).
- */
+Mirror of `src-tauri/src/db/smart.rs`. Serialised as-is to the
+`create_smart_playlist` / `update_smart_playlist` / `preview_smart_rule`
+commands (serde: snake_case enums, untagged `Value`/`Condition`).
+*/
 
 export type SmartFieldKind = 'text' | 'int' | 'bool' | 'date';
 
@@ -12,7 +12,9 @@ export interface SmartField {
   kind: SmartFieldKind;
 }
 
-/** Every field the backend's allowlist accepts, in iTunes' menu order. */
+/**
+Every field the backend's allowlist accepts, in iTunes' menu order.
+*/
 export const SMART_FIELDS: readonly SmartField[] = [
   { id: 'title', label: 'Title', kind: 'text' },
   { id: 'artist', label: 'Artist', kind: 'text' },
@@ -69,7 +71,9 @@ export const OP_LABELS: Record<SmartOp, string> = {
   not_in_the_last: 'is not in the last',
 };
 
-/** Operators the backend accepts per field kind (see smart.rs `compile_leaf`). */
+/**
+Operators the backend accepts per field kind (see smart.rs `compile_leaf`).
+*/
 export const OPS_FOR_KIND: Record<SmartFieldKind, readonly SmartOp[]> = {
   text: ['is', 'is_not', 'contains', 'not_contains', 'starts_with', 'ends_with'],
   int: ['is', 'is_not', 'greater', 'less', 'in_range'],
@@ -126,7 +130,9 @@ export function fieldById(id: string): SmartField {
   return SMART_FIELDS.find((f) => f.id === id) ?? SMART_FIELDS[0];
 }
 
-/** A sensible starting value for a field kind + operator. */
+/**
+A sensible starting value for a field kind + operator.
+*/
 export function defaultValue(kind: SmartFieldKind, op: SmartOp): SmartValue {
   if (op === 'in_range') return { from: 0, to: 0 };
   if (op === 'in_the_last' || op === 'not_in_the_last') return { n: 30, unit: 'days' };
@@ -149,12 +155,12 @@ export function defaultRule(): SmartRule {
 }
 
 /**
- * Prepare a rule for the (one-level-deep) row editor. Imported iTunes rules
- * are often shaped as a single wrapper group under root (or nested wrapper
- * groups); unwrap those so the editor shows real rows. If root still
- * contains group children afterwards, they carry distinct all/any semantics
- * and are left alone — the editor renders them as read-only rows.
- */
+Prepare a rule for the (one-level-deep) row editor. Imported iTunes rules
+are often shaped as a single wrapper group under root (or nested wrapper
+groups); unwrap those so the editor shows real rows. If root still
+contains group children afterwards, they carry distinct all/any semantics
+and are left alone — the editor renders them as read-only rows.
+*/
 export function normalizeForEditor(rule: SmartRule): SmartRule {
   let root = rule.root;
   while (root.children.length === 1 && isGroup(root.children[0])) {

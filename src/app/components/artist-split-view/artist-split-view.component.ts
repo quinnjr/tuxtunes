@@ -26,7 +26,9 @@ export class ArtistSplitViewComponent implements OnInit {
   protected readonly selected = signal<string | null>(null);
   protected readonly tracks = signal<TrackRow[]>([]);
 
-  /** Albums of the selected artist, derived from the global album list. */
+  /**
+  Albums of the selected artist, derived from the global album list.
+  */
   protected readonly albumsForSelected = computed(this.#computeAlbumsForSelected.bind(this));
 
   ngOnInit(): void {
@@ -36,8 +38,7 @@ export class ArtistSplitViewComponent implements OnInit {
 
   #computeAlbumsForSelected(): AlbumSummary[] {
     const a = this.selected();
-    if (a === null) return [];
-    return this.library.albums().filter((al) => al.albumArtist === a);
+    return a === null ? [] : this.library.albums().filter((al) => al.albumArtist === a);
   }
 
   protected trackByArtist(_index: number, a: ArtistSummary): string {

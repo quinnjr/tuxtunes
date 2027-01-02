@@ -11,9 +11,8 @@ class HostComponent {
   seen = 0;
 }
 
-type IOCallback = (entries: { isIntersecting: boolean }[]) => void;
-
 function installObserverMock() {
+  type IOCallback = (entries: { isIntersecting: boolean }[]) => void;
   const callbacks: IOCallback[] = [];
   const observe = vi.fn();
   const disconnect = vi.fn();

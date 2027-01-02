@@ -1,18 +1,20 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { WindowService } from '../../services/window.service';
 
-/** What the zoom button will do next; drives its glyph, label and click. */
+/**
+What the zoom button will do next; drives its glyph, label and click.
+*/
 export type ZoomAction = 'maximize' | 'restore' | 'exit-fullscreen';
 
 /**
- * Caption buttons for the frameless window on Linux and Windows, in
- * those desktops' own layout: minimize, maximize, close on the right.
- * On macOS the real traffic lights overlay the toolbar, so this renders
- * nothing there. Maximize toggles maximize; Alt-click enters fullscreen
- * and once fullscreen a plain click leaves it again. F11 (handled in
- * App) toggles fullscreen too, because many Linux window managers grab
- * Alt+click for their own move/resize before the webview sees it.
- */
+Caption buttons for the frameless window on Linux and Windows, in
+those desktops' own layout: minimize, maximize, close on the right.
+On macOS the real traffic lights overlay the toolbar, so this renders
+nothing there. Maximize toggles maximize; Alt-click enters fullscreen
+and once fullscreen a plain click leaves it again. F11 (handled in
+App) toggles fullscreen too, because many Linux window managers grab
+Alt+click for their own move/resize before the webview sees it.
+*/
 @Component({
   selector: 'app-window-controls',
   changeDetection: ChangeDetectionStrategy.OnPush,

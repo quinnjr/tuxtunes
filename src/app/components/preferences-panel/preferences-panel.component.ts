@@ -21,7 +21,9 @@ export class PreferencesPanelComponent {
   private readonly ui = inject(UiService);
   protected readonly open = this.ui.preferencesOpen;
 
-  /** Color-mode choices, in display order, for the segmented selector. */
+  /**
+  Color-mode choices, in display order, for the segmented selector.
+  */
   protected readonly colorModes: readonly ColorMode[] = ['light', 'dark', 'system'] as const;
 
   protected readonly draftRoot = signal('');
@@ -47,7 +49,9 @@ export class PreferencesPanelComponent {
     if (picked !== null) this.draftRoot.set(picked);
   }
 
-  /** Persist the draft; on failure report it and keep the dialog open. */
+  /**
+  Persist the draft; on failure report it and keep the dialog open.
+  */
   protected async save(): Promise<void> {
     const ok = await this.ui.guard(
       Promise.all([
@@ -59,7 +63,9 @@ export class PreferencesPanelComponent {
     if (ok !== null) this.hide();
   }
 
-  /** Result line for a finished reorganize pass. */
+  /**
+  Result line for a finished reorganize pass.
+  */
   protected reorganizeSummary(): string | null {
     const r = this.prefs.consolidateResult();
     if (r === null) return null;
@@ -76,10 +82,10 @@ export class PreferencesPanelComponent {
   }
 
   /**
-   * Bring every track to the path the organize scheme asks for. Saves
-   * the draft first, so the pass uses the root and scheme on screen
-   * rather than whatever was stored when the dialog opened.
-   */
+  Bring every track to the path the organize scheme asks for. Saves
+  the draft first, so the pass uses the root and scheme on screen
+  rather than whatever was stored when the dialog opened.
+  */
   protected async reorganize(): Promise<void> {
     const saved = await this.ui.guard(
       Promise.all([
@@ -93,10 +99,10 @@ export class PreferencesPanelComponent {
   }
 
   /**
-   * Trash the originals left behind by copying into the library. The
-   * confirmation names the number of files and the space, because it
-   * is the one action here that removes something.
-   */
+  Trash the originals left behind by copying into the library. The
+  confirmation names the number of files and the space, because it
+  is the one action here that removes something.
+  */
   protected reclaim(): void {
     const est = this.prefs.reclaimEstimate();
     if (est === null || est.files === 0) return;
@@ -114,14 +120,18 @@ export class PreferencesPanelComponent {
     });
   }
 
-  /** `current of total` while the reclaim runs, else null. */
+  /**
+  `current of total` while the reclaim runs, else null.
+  */
   protected reclaimStatus(): string | null {
     const p = this.prefs.reclaimProgress();
     if (!p) return null;
     return p.total > 0 ? `Reclaiming ${p.current} of ${p.total}…` : 'Starting…';
   }
 
-  /** What a reclaim would free, phrased for the button's caption. */
+  /**
+  What a reclaim would free, phrased for the button's caption.
+  */
   protected reclaimOffer(): string | null {
     const est = this.prefs.reclaimEstimate();
     if (est === null) return null;
@@ -129,7 +139,9 @@ export class PreferencesPanelComponent {
     return `${est.files.toLocaleString()} original file${est.files === 1 ? '' : 's'} (${formatByteSize(est.bytes)}) can be reclaimed.`;
   }
 
-  /** Result line for a finished reclaim. */
+  /**
+  Result line for a finished reclaim.
+  */
   protected reclaimSummary(): string | null {
     const r = this.prefs.reclaimResult();
     if (r === null) return null;
@@ -139,7 +151,9 @@ export class PreferencesPanelComponent {
     return parts.join(', ');
   }
 
-  /** `current of total` while the pass runs, else null. */
+  /**
+  `current of total` while the pass runs, else null.
+  */
   protected reorganizeStatus(): string | null {
     const p = this.prefs.consolidateProgress();
     if (!p) return null;
@@ -150,7 +164,9 @@ export class PreferencesPanelComponent {
     this.draftKeep.update((v) => !v);
   }
 
-  /** Live preview of the organize-scheme template against a sample track. */
+  /**
+  Live preview of the organize-scheme template against a sample track.
+  */
   protected preview(): string {
     const scheme =
       this.draftScheme() || '{album_artist}/{album}/{disc:02}-{track:02} - {title}.{ext}';

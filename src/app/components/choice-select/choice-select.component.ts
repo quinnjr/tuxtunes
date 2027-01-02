@@ -1,17 +1,19 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-/** One `<select>` option. `null` means "keep the source's" — the highest-quality choice. */
+/**
+One `<select>` option. `null` means "keep the source's" — the highest-quality choice.
+*/
 export interface Choice<T> {
   value: T;
   label: string;
 }
 
 /**
- * A labelled `<select>` over typed choices. `[ngValue]` carries the real
- * values — numbers, `null`, string unions — so nothing is marshalled
- * through strings on either side.
- */
+A labelled `<select>` over typed choices. `[ngValue]` carries the real
+values — numbers, `null`, string unions — so nothing is marshalled
+through strings on either side.
+*/
 @Component({
   selector: 'app-choice-select',
   imports: [FormsModule],

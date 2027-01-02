@@ -18,7 +18,9 @@ export class SettingsReleasesComponent implements OnInit {
   private readonly ui = inject(UiService);
 
   protected readonly draft = signal<ReleasePrefs>(DEFAULT_RELEASE_PREFS);
-  /** The form stays disabled until the stored prefs are in; see SettingsConvertComponent. */
+  /**
+  The form stays disabled until the stored prefs are in; see SettingsConvertComponent.
+  */
   protected readonly loaded = signal(false);
 
   protected readonly windows: readonly Choice<number>[] = [
@@ -41,11 +43,11 @@ export class SettingsReleasesComponent implements OnInit {
   }
 
   /**
-   * Persist a change and re-seed from what the backend stored; a failed
-   * save rolls back. The backend starts a check itself when the change
-   * has something to fetch (a window wider than the feed covers, a new
-   * app ID), so this only re-reads the feed to show it.
-   */
+  Persist a change and re-seed from what the backend stored; a failed
+  save rolls back. The backend starts a check itself when the change
+  has something to fetch (a window wider than the feed covers, a new
+  app ID), so this only re-reads the feed to show it.
+  */
   protected async patch(change: Partial<ReleasePrefs>): Promise<void> {
     const before = this.draft();
     this.draft.set({ ...before, ...change });

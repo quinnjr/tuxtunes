@@ -35,7 +35,7 @@ describe('ThemeService', () => {
 
   it('tracks OS prefers-color-scheme live when mode is system', () => {
     let handler: ((event: MediaQueryListEvent) => void) | undefined;
-    const originalMatchMedia = globalThis.matchMedia;
+    const originalMatchMedia = matchMedia;
     globalThis.matchMedia = ((query: string) =>
       ({
         matches: false,

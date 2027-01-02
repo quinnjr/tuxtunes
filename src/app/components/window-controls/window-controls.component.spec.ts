@@ -8,7 +8,9 @@ interface Internals {
   zoom(event: MouseEvent): void;
 }
 
-/** Live signals so a test can flip window state on one mounted fixture. */
+/**
+Live signals so a test can flip window state on one mounted fixture.
+*/
 function windowStub(customControls = true) {
   return {
     customControls: signal(customControls),

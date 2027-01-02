@@ -49,27 +49,35 @@ export class MainContentComponent implements OnDestroy {
     dateAdded: 'Date added',
   };
 
-  /** An open playlist in its per-album presentation. */
+  /**
+  An open playlist in its per-album presentation.
+  */
   protected readonly showPicker = computed(this.#computeShowPicker.bind(this));
 
-  /** The flat list: a playlist's "songs" view or the library's "tracks" view. */
+  /**
+  The flat list: a playlist's "songs" view or the library's "tracks" view.
+  */
   protected readonly showTrackList = computed(this.#computeShowTrackList.bind(this));
 
-  /** The live playback queue, browsed from the sidebar's Queue row. */
+  /**
+  The live playback queue, browsed from the sidebar's Queue row.
+  */
   protected readonly showQueue = computed(this.#computeShowQueue.bind(this));
 
   /**
-   * Whether the search box filters what is shown. It searches the
-   * library, so in the queue and the releases feed it would only refilter
-   * a hidden list.
-   */
+  Whether the search box filters what is shown. It searches the
+  library, so in the queue and the releases feed it would only refilter
+  a hidden list.
+  */
   protected readonly searchApplies = computed(this.#computeSearchApplies.bind(this));
 
   #computeSearchApplies(): boolean {
     return this.library.hasActivePlaylist() || filtersLibrary(this.viewMode());
   }
 
-  /** The "New From Your Artists" feed, from the sidebar's New Releases row. */
+  /**
+  The "New From Your Artists" feed, from the sidebar's New Releases row.
+  */
   protected readonly showReleases = computed(this.#computeShowReleases.bind(this));
 
   #computeShowPicker(): boolean {
@@ -77,8 +85,9 @@ export class MainContentComponent implements OnDestroy {
   }
 
   #computeShowTrackList(): boolean {
-    if (this.library.hasActivePlaylist()) return this.ui.playlistView() === 'songs';
-    return this.viewMode() === 'tracks';
+    return this.library.hasActivePlaylist()
+      ? this.ui.playlistView() === 'songs'
+      : this.viewMode() === 'tracks';
   }
 
   #computeShowQueue(): boolean {
@@ -92,37 +101,41 @@ export class MainContentComponent implements OnDestroy {
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
-   * The device view replaces this component rather than nesting inside
-   * it, so switching to a device destroys it. A pending search debounce
-   * would otherwise fire afterwards and refresh a list nothing is
-   * showing.
-   */
+  The device view replaces this component rather than nesting inside
+  it, so switching to a device destroys it. A pending search debounce
+  would otherwise fire afterwards and refresh a list nothing is
+  showing.
+  */
   ngOnDestroy(): void {
     if (this.searchTimer !== null) clearTimeout(this.searchTimer);
     this.searchTimer = null;
   }
 
   /**
-   * The segmented control always addresses the whole library, so
-   * picking a mode leaves any active playlist. Switching to "tracks"
-   * needs an explicit reload because the track list only fetches on
-   * mount and the view may already be 'tracks'.
-   */
+  The segmented control always addresses the whole library, so
+  picking a mode leaves any active playlist. Switching to "tracks"
+  needs an explicit reload because the track list only fetches on
+  mount and the view may already be 'tracks'.
+  */
   protected setMode(mode: LibraryView): void {
-    const hadPlaylist = this.library.hasActivePlaylist();
+    const isHadPlaylist = this.library.hasActivePlaylist();
     this.library.activePlaylistId.set(null);
     this.ui.setLibraryView(mode);
-    if (hadPlaylist && (mode === 'tracks' || mode === 'queue')) {
+    if (isHadPlaylist && (mode === 'tracks' || mode === 'queue')) {
       void this.ui.guard(this.library.refreshTracks());
     }
   }
 
-  /** Switch how the open playlist is presented; the rows are shared. */
+  /**
+  Switch how the open playlist is presented; the rows are shared.
+  */
   protected setPlaylistMode(mode: PlaylistView): void {
     this.ui.playlistView.set(mode);
   }
 
-  /** A new key starts in its natural direction; see `defaultDescending`. */
+  /**
+  A new key starts in its natural direction; see `defaultDescending`.
+  */
   protected setAlbumSortKey(event: Event): void {
     const key = (event.target as HTMLSelectElement).value as PlaylistAlbumSortKey;
     if (!this.albumSortKeys.includes(key)) return;
@@ -140,9 +153,9 @@ export class MainContentComponent implements OnDestroy {
   }
 
   /**
-   * Debounce search-box input by 200ms before re-running list_tracks.
-   * Avoids a query per keystroke while still feeling instant.
-   */
+  Debounce search-box input by 200ms before re-running list_tracks.
+  Avoids a query per keystroke while still feeling instant.
+  */
   protected onSearchInput(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
     this.library.setSearch(value);

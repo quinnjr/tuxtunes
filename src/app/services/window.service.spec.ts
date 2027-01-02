@@ -3,15 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WindowService, coversMonitor, detectPlatform, platformFromOs } from './window.service';
 
 /**
- * Drives the real `@tauri-apps/api/window` through a stubbed
- * `__TAURI_INTERNALS__` bridge, the same approach as tauri.service.spec:
- * no module mocks to race, and the genuine `Window` methods run.
- *
- * The stub models the runtime honestly: `toggle_maximize` and
- * `set_fullscreen` return before the window changes, then the change
- * lands on a later tick and is announced through `tauri://resize`,
- * because that is the only way the service learns about it.
- */
+Drives the real `@tauri-apps/api/window` through a stubbed
+`__TAURI_INTERNALS__` bridge, the same approach as tauri.service.spec:
+no module mocks to race, and the genuine `Window` methods run.
+
+The stub models the runtime honestly: `toggle_maximize` and
+`set_fullscreen` return before the window changes, then the change
+lands on a later tick and is announced through `tauri://resize`,
+because that is the only way the service learns about it.
+*/
 interface Internals {
   invoke: ReturnType<typeof vi.fn>;
   transformCallback: ReturnType<typeof vi.fn>;
@@ -32,7 +32,9 @@ interface Size {
 
 const MONITOR: Size = { width: 2560, height: 1440 };
 const NORMAL: Size = { width: 1200, height: 800 };
-/** Maximized on a desktop with a panel: full width, not full height. */
+/**
+Maximized on a desktop with a panel: full width, not full height.
+*/
 const MAXIMIZED: Size = { width: 2560, height: 1400 };
 
 const g = globalThis as unknown as GlobalWithTauri;
@@ -40,7 +42,9 @@ let internals: Internals;
 let state: { maximized: boolean; fullscreenCache: boolean; size: Size; os: string };
 let callbacks: Map<number, (payload: unknown) => void>;
 
-/** The wire shape `mapMonitor` in @tauri-apps/api/window expects. */
+/**
+The wire shape `mapMonitor` in @tauri-apps/api/window expects.
+*/
 function monitorPayload() {
   return {
     name: 'DP-1',
@@ -59,7 +63,9 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 }
 
-/** The WM applied a change: update the model and announce a resize. */
+/**
+The WM applied a change: update the model and announce a resize.
+*/
 async function windowChanged(patch: Partial<typeof state>): Promise<void> {
   Object.assign(state, patch);
   for (const cb of callbacks.values()) {
@@ -95,8 +101,7 @@ beforeEach(() => {
         // tao writes its cache synchronously; the WM resizes later.
         state.fullscreenCache = Boolean(args?.['value']);
       }
-      if (cmd === 'plugin:event|listen') return 1;
-      return undefined;
+      return cmd === 'plugin:event|listen' ? 1 : undefined;
     }),
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
   };
@@ -321,9 +326,9 @@ describe('WindowService', () => {
     const gate: (() => void)[] = [];
     internals.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'plugin:window|is_maximized') {
-        const snapshot = state.maximized;
+        const isSnapshot = state.maximized;
         await new Promise<void>((resolve) => gate.push(resolve));
-        return snapshot;
+        return isSnapshot;
       }
       if (cmd === 'plugin:window|is_fullscreen') return state.fullscreenCache;
       if (cmd === 'plugin:window|inner_size') return state.size;

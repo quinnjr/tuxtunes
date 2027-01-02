@@ -112,9 +112,9 @@ describe('ArtistSplitViewComponent', () => {
     ]);
     const fetchSpy = vi
       .spyOn(library, 'tracksForAlbum')
-      .mockImplementation(async (_a, album) =>
-        album === 'A1' ? [TRACK(1)] : album === 'A2' ? [TRACK(2)] : [TRACK(3)],
-      );
+      .mockImplementation(async (_a, album) => [
+        album === 'A1' ? TRACK(1) : TRACK(album === 'A2' ? 2 : 3),
+      ]);
     await cmp.select({ artist: 'X', albumCount: 2, trackCount: 2 });
     expect(cmp.selected()).toBe('X');
     expect(fetchSpy).toHaveBeenCalledTimes(2);

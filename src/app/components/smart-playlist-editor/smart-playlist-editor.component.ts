@@ -33,12 +33,12 @@ import { LibraryService } from '../../services/library.service';
 import { UiService } from '../../services/ui.service';
 
 /**
- * A displayed row references its real index into `root.children`. A leaf
- * row is fully editable; a group row (a nested `ConditionGroup` — imported
- * iTunes rules can carry these, and they have distinct all/any semantics)
- * is shown read-only with only a remove control — editing nested groups is
- * out of scope for the v1, one-level-deep editor.
- */
+A displayed row references its real index into `root.children`. A leaf
+row is fully editable; a group row (a nested `ConditionGroup` — imported
+iTunes rules can carry these, and they have distinct all/any semantics)
+is shown read-only with only a remove control — editing nested groups is
+out of scope for the v1, one-level-deep editor.
+*/
 export interface EditorLeafRow {
   index: number;
   leaf: LeafCondition;
@@ -52,11 +52,11 @@ export interface EditorGroupRow {
 export type EditorRow = EditorLeafRow | EditorGroupRow;
 
 /**
- * iTunes-style smart playlist sheet: "Match [all|any] of the following
- * rules", one row per rule (field · operator · value), optional
- * "Limit to N <unit> selected by <mode>", "Live updating", and a live
- * "N songs match" badge. Opened via `UiService.smartEditor`.
- */
+iTunes-style smart playlist sheet: "Match [all|any] of the following
+rules", one row per rule (field · operator · value), optional
+"Limit to N <unit> selected by <mode>", "Live updating", and a live
+"N songs match" badge. Opened via `UiService.smartEditor`.
+*/
 @Component({
   selector: 'app-smart-playlist-editor',
   imports: [ModalSheetDirective],
@@ -88,14 +88,20 @@ export class SmartPlaylistEditorComponent implements OnDestroy {
 
   protected readonly name = signal('');
   protected readonly rule = signal<SmartRule>(defaultRule());
-  /** Live match count; null while a preview is in flight or after an error. */
+  /**
+  Live match count; null while a preview is in flight or after an error.
+  */
   protected readonly matchCount = signal<number | null>(null);
   protected readonly saving = signal(false);
   protected readonly loading = signal(false);
-  /** True when the last `load()` for the open playlist rejected. */
+  /**
+  True when the last `load()` for the open playlist rejected.
+  */
   protected readonly loadFailed = signal(false);
 
-  /** Every root child, in its real `root.children` index. */
+  /**
+  Every root child, in its real `root.children` index.
+  */
   protected readonly rows = computed(this.#computeRows.bind(this));
 
   #computeOpen(): boolean {
@@ -230,8 +236,8 @@ export class SmartPlaylistEditorComponent implements OnDestroy {
   protected setOp(index: number, op: SmartOp): void {
     this.updateRow(index, (row) => {
       const kind = fieldById(row.field).kind;
-      const keep = valueShape(row.value) === valueShape(defaultValue(kind, op));
-      return { ...row, op, value: keep ? row.value : defaultValue(kind, op) };
+      const isKeep = valueShape(row.value) === valueShape(defaultValue(kind, op));
+      return { ...row, op, value: isKeep ? row.value : defaultValue(kind, op) };
     });
   }
 
@@ -311,7 +317,9 @@ export class SmartPlaylistEditorComponent implements OnDestroy {
     return isRelative(row.value) ? row.value : { n: 30, unit: 'days' };
   }
 
-  /** Which input widget a row needs, from its operator + field kind. */
+  /**
+  Which input widget a row needs, from its operator + field kind.
+  */
   protected widget(row: LeafCondition): 'text' | 'number' | 'bool' | 'range' | 'relative' {
     if (row.op === 'in_range') return 'range';
     if (row.op === 'in_the_last' || row.op === 'not_in_the_last') return 'relative';

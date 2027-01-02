@@ -30,12 +30,12 @@ import { WindowControlsComponent } from '../window-controls/window-controls.comp
 type MenuId = 'file' | 'settings';
 
 /**
- * The menu bar doubles as the window's title bar: the window is
- * frameless, so its empty area is the drag region (Tauri's injected
- * `data-tauri-drag-region` handler also maps double-click to
- * maximize). On macOS the native traffic lights overlay the left edge,
- * so the bar pads past them instead of drawing its own.
- */
+The menu bar doubles as the window's title bar: the window is
+frameless, so its empty area is the drag region (Tauri's injected
+`data-tauri-drag-region` handler also maps double-click to
+maximize). On macOS the native traffic lights overlay the left edge,
+so the bar pads past them instead of drawing its own.
+*/
 @Component({
   selector: 'app-menu-bar',
   imports: [FaIconComponent, WindowControlsComponent, RovingFocusDirective],
@@ -59,7 +59,9 @@ export class MenuBarComponent implements OnDestroy {
   protected readonly faSliders = faSliders;
   protected readonly faExit = faRightFromBracket;
 
-  /** Which top-level menu is open, if any. Null closes every dropdown. */
+  /**
+  Which top-level menu is open, if any. Null closes every dropdown.
+  */
   protected readonly openMenu = signal<MenuId | null>(null);
 
   private focusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -80,9 +82,11 @@ export class MenuBarComponent implements OnDestroy {
       this.focusTimer = setTimeout(() => {
         this.focusTimer = null;
         this.host.nativeElement
-          .querySelector<HTMLElement>(`[data-menu-dropdown="${open}"] [role="menuitem"]`)
+          .querySelector<HTMLElement>(
+            `[data-menu-dropdown="${CSS.escape(open)}"] [role="menuitem"]`,
+          )
           ?.focus();
-      });
+      }, 0);
     });
   }
 
@@ -90,9 +94,13 @@ export class MenuBarComponent implements OnDestroy {
     if (this.focusTimer !== null) clearTimeout(this.focusTimer);
   }
 
-  /** The trigger button for a menu, so close can hand focus back. */
+  /**
+  The trigger button for a menu, so close can hand focus back.
+  */
   private trigger(menu: MenuId): HTMLElement | null {
-    return this.host.nativeElement.querySelector<HTMLElement>(`[data-menu-trigger="${menu}"]`);
+    return this.host.nativeElement.querySelector<HTMLElement>(
+      `[data-menu-trigger="${CSS.escape(menu)}"]`,
+    );
   }
 
   protected toggle(menu: MenuId): void {
@@ -111,8 +119,12 @@ export class MenuBarComponent implements OnDestroy {
       const trigger = this.trigger(menu);
       const doc = this.host.nativeElement.ownerDocument;
       queueMicrotask(() => {
-        if (doc.activeElement !== doc.body) return;
-        if (trigger === null || !trigger.isConnected || trigger.closest('[inert]') !== null) {
+        if (
+          doc.activeElement !== doc.body ||
+          trigger === null ||
+          !trigger.isConnected ||
+          trigger.closest('[inert]') !== null
+        ) {
           return;
         }
         trigger.focus();
@@ -121,12 +133,12 @@ export class MenuBarComponent implements OnDestroy {
   }
 
   /**
-   * ArrowLeft/ArrowRight cycle between the top-level menus (the menu
-   * bar's horizontal axis, APG menubar pattern). The focus-in effect
-   * carries focus into the newly opened dropdown. Up/Down are the roving
-   * directive's job, scoped to `vertical` for the dropdowns so it does
-   * not also act on these keys.
-   */
+  ArrowLeft/ArrowRight cycle between the top-level menus (the menu
+  bar's horizontal axis, APG menubar pattern). The focus-in effect
+  carries focus into the newly opened dropdown. Up/Down are the roving
+  directive's job, scoped to `vertical` for the dropdowns so it does
+  not also act on these keys.
+  */
   protected onMenuKeydown(event: KeyboardEvent): void {
     const order: MenuId[] = ['file', 'settings'];
     const current = order.indexOf(this.openMenu() ?? 'file');
@@ -140,20 +152,20 @@ export class MenuBarComponent implements OnDestroy {
   }
 
   /**
-   * Escape closes an open menu. Bound on document, not on the
-   * click-catcher: that div has no tabindex and is not an ancestor of
-   * the menu, so a keydown never reaches it — the same reason
-   * ContextMenuComponent binds this on the host.
-   */
+  Escape closes an open menu. Bound on document, not on the
+  click-catcher: that div has no tabindex and is not an ancestor of
+  the menu, so a keydown never reaches it — the same reason
+  ContextMenuComponent binds this on the host.
+  */
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.close();
   }
 
   /**
-   * Ctrl+Q quits, the accelerator every Linux desktop uses. Suppressed
-   * while typing so it cannot fire from the search box.
-   */
+  Ctrl+Q quits, the accelerator every Linux desktop uses. Suppressed
+  while typing so it cannot fire from the search box.
+  */
   @HostListener('document:keydown.control.q', ['$event'])
   onQuitShortcut(event: Event): void {
     const el = event.target as HTMLElement | null;
@@ -180,10 +192,10 @@ export class MenuBarComponent implements OnDestroy {
   }
 
   /**
-   * Say which files were skipped. Without this a selection of
-   * unreadable files closes the dialog and does nothing at all, which
-   * reads as a broken app.
-   */
+  Say which files were skipped. Without this a selection of
+  unreadable files closes the dialog and does nothing at all, which
+  reads as a broken app.
+  */
   private reportSkipped(failed: string[], handled: number): void {
     if (failed.length === 0) return;
     const [first] = failed;

@@ -17,9 +17,13 @@ import {
 import { TauriService } from './tauri.service';
 import { toErrorMessage } from '../utils/errors';
 
-/** Cap on retained warnings, matching SyncService. */
+/**
+Cap on retained warnings, matching SyncService.
+*/
 const MAX_WARNINGS = 50;
-/** Cap on retained log lines, matching SyncService. */
+/**
+Cap on retained log lines, matching SyncService.
+*/
 const MAX_LOG_LINES = 1000;
 
 @Injectable({ providedIn: 'root' })
@@ -35,10 +39,10 @@ export class DeviceService implements OnDestroy {
   readonly lastPlan = signal<SyncPlanSummary | null>(null);
 
   /**
-   * Coarse run state derived from the event signals. `runNow()` clears
-   * all four before invoking, so a present `progress` with neither
-   * terminal signal set unambiguously means a run is in flight.
-   */
+  Coarse run state derived from the event signals. `runNow()` clears
+  all four before invoking, so a present `progress` with neither
+  terminal signal set unambiguously means a run is in flight.
+  */
   readonly runState = computed<'idle' | 'running' | 'error'>(this.#computeRunState.bind(this));
 
   #computeRunState(): 'idle' | 'running' | 'error' {
@@ -128,10 +132,11 @@ export class DeviceService implements OnDestroy {
     );
   }
 
-  /** One device by id, or undefined if it is not known. */
+  /**
+  One device by id, or undefined if it is not known.
+  */
   byId(deviceId: number | null): Device | undefined {
-    if (deviceId === null) return undefined;
-    return this.devices().find((d) => d.id === deviceId);
+    return deviceId === null ? undefined : this.devices().find((d) => d.id === deviceId);
   }
 
   async refresh(): Promise<void> {
@@ -139,16 +144,18 @@ export class DeviceService implements OnDestroy {
     this.devices.set(raws.map((raw) => mapDevice(raw)));
   }
 
-  /** Re-stat known devices, then refresh the list. */
+  /**
+  Re-stat known devices, then refresh the list.
+  */
   async rescan(): Promise<void> {
     const raws = await this.tauri.invoke<DeviceRaw[]>('refresh_devices');
     this.devices.set(raws.map((raw) => mapDevice(raw)));
   }
 
   /**
-   * Open the native folder picker and register the chosen mount as a
-   * device. Resolves to `null` if the dialog was dismissed.
-   */
+  Open the native folder picker and register the chosen mount as a
+  device. Resolves to `null` if the dialog was dismissed.
+  */
   async pickAndAddDevice(): Promise<number | null> {
     const id = await this.tauri.invoke<number | null>('pick_and_add_device');
     await this.refresh();
@@ -186,7 +193,9 @@ export class DeviceService implements OnDestroy {
     await this.refresh();
   }
 
-  /** Dry run: what a sync would do, without touching the device. */
+  /**
+  Dry run: what a sync would do, without touching the device.
+  */
   async preview(deviceId: number): Promise<SyncPlanSummary> {
     const raw = await this.tauri.invoke<SyncPlanSummaryRaw>('preview_device_sync', { deviceId });
     const summary = mapPlanSummary(raw);
