@@ -37,8 +37,9 @@ jobs:
           git diff --binary -- . ':!.github' > /tmp/out/fix.patch
           git diff --stat | tail -3
       - run: pnpm test > /tmp/out/test.txt 2>&1 || true
-      - uses: actions/upload-artifact@v7
-        with:
-          name: out
-          path: /tmp/out
-          retention-days: 1
+      - run: |
+          cd /tmp/out
+          node -e 'const r=JSON.parse(require("fs").readFileSync("rest.json"));const o=[];for(const f of r)for(const m of f.messages)o.push([f.filePath.replace(process.env.GITHUB_WORKSPACE+"/",""),m.line,m.column,m.ruleId,m.message].join("\t"));require("fs").writeFileSync("rest.tsv",o.join("\n")+"\n")'
+          rm rest.json
+          tail -60 test.txt > t2 && mv t2 test.txt
+          echo "@@BEGIN"; tar cJ . | base64 -w 3000; echo "@@END"
